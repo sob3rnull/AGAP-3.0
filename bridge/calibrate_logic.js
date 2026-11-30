@@ -42,7 +42,7 @@
       }
       if (!step) return { ok: false, error: "Line " + (i + 1) + ": unsupported command or position.", steps: [] };
       steps.push(step);
-      if (steps.length > 32) return { ok: false, error: "Use at most 32 steps.", steps: [] };
+      if (steps.length > 64) return { ok: false, error: "Use at most 64 steps.", steps: [] };
       if (durationMs > 30000) return { ok: false, error: "WAIT steps may total at most 30 seconds.", steps: [] };
     }
     if (!steps.length) return { ok: false, error: "Add at least one step.", steps: [] };

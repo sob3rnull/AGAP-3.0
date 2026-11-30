@@ -39,7 +39,7 @@ RELEASE 6 1
 ```
 
 The editor stores its draft in this browser. The bridge validates the entire
-script before sending anything, limits it to 32 steps and 30 seconds of waits,
+script before sending anything, limits it to 64 steps and 30 seconds of waits,
 and sends `STOP` at the end. The fixed STOP button or Esc cancels a running
 script. A solenoid also releases after one second in the firmware.
 
@@ -124,7 +124,7 @@ Options: `--host` (default 127.0.0.1), `--http-port`, `--map`, `--token`
 | Other commands refused (409) while a sequence runs; rate-limited (429) | Prevents queueing up presses on a robot you can't see |
 | Buttons not `"confirmed"` in `button_map.json` refused (403) unless `--allow-unconfirmed` | The chord labels are still unverified guesses (README_AGAP.md step 1) |
 | `calib` off unless `--allow-calib`, then capped (fretboard hold <= 1 s, helper hold <= 2 s, reps <= 10, gap >= 0.5 s) | Repeated presses can heat a coil |
-| Chord sequence <= 12 chords in fretboard mode; timed script <= 32 steps and 30 seconds of waits; body <= 4 KB | Bounds a bad request |
+| Chord sequence <= 12 chords in fretboard mode; timed script <= 64 steps and 30 seconds of waits; body <= 4 KB | Bounds a bad request |
 | Only the Stage and calibration page assets served without a token; strict Content-Security-Policy on every response | No other file on the robot's computer is reachable, and the pages can't run or load outside code |
 | STOP sent when the bridge exits; 401 replies delayed | Fail safe; slows token guessing |
 

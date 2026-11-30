@@ -339,6 +339,9 @@ class TestFretboardMode(unittest.TestCase):
         with self.assertRaises(ab.CommandError):
             b.execute({"action": "script", "steps": [{"action": "wait", "ms": 2001}]})
         self.assertEqual(link.written, [])
+        with self.assertRaises(ab.CommandError):
+            b.execute({"action": "script", "steps": [{"action": "pluck", "string": 1}] * 65})
+        self.assertEqual(link.written, [])
 
     def test_timed_script_runs_in_order_and_releases_at_end(self):
         b, link, _ = make_fret()

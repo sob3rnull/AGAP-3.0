@@ -24,6 +24,7 @@ check("WAIT 2001", false);
 check("WAIT -1", false);
 check("CHORD C\nSTOP", false);   // STOP is always the dedicated button
 check("", false);
-check(Array(33).fill("PLUCK 6").join("\n"), false);
+check(Array(64).fill("PLUCK 6").join("\n"), true);
+check(Array(65).fill("PLUCK 6").join("\n"), false);
 check(Array(16).fill("WAIT 2000").join("\n"), false);
 console.log(checks + " calibration logic checks passed");

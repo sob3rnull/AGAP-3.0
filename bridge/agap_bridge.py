@@ -53,7 +53,7 @@ BAUD = 115200
 
 MAX_BODY = 4096
 MAX_SEQUENCE = 16
-MAX_SCRIPT_STEPS = 32
+MAX_SCRIPT_STEPS = 64
 MAX_SCRIPT_MS = 30000
 # AGAP_Fretboard.ino keeps a sequence in a 12-step array (MAX_PROG) and answers "ERR too many chords" beyond it.
 # The earlier helper build streams its sequence and has no such array.
