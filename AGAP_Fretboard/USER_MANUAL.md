@@ -1,7 +1,7 @@
 # AGAP Fretboard — step-by-step manual
 
-From printed parts to a chord. Steps that need something I could not measure are
-marked **TBD**. Nothing here has run on real hardware yet, so expect to adjust.
+Bring up the current ten-solenoid build. The wiring and pick angles below come
+from the local `AGAP3.0.ino`; the GitHub firmware still needs a physical test.
 
 > **Easiest path:** `python agap.py` in the repo root gives a menu that flashes the
 > firmware, checks the connection (read-only) and walks you through the first
@@ -12,38 +12,23 @@ marked **TBD**. Nothing here has run on real hardware yet, so expect to adjust.
 
 - Arduino **Mega 2560** and a USB data cable (a PC is needed to flash it, not to
   run it afterwards).
-- **30 solenoids** that fit the sockets (**TBD**: model not chosen; see Step 1),
-  with **30 drivers** (logic-level MOSFET or relay + flyback diode each).
-- A 12 V supply sized for **6 coils at kick current** (not 30) and a separate
+- **10 installed solenoids** with **10 drivers** (logic-level MOSFET or relay + flyback diode each).
+- A supply sized for the actual coils and drivers, and a separate
   5-6 V supply for the 6 servos; all grounds joined.
 - 6 hobby servos for the AutoStrummer pods; 4 panel buttons (STRUM, NEXT, PREV, STOP).
-- The printed set: coupon, 2 rails, 2 upper clamps, 2 lower jaws, 5 fret plates,
-  1 mm and 2 mm shims (`../docs/HARDWARE_SPECS.md`).
+- The current physical fret assembly. The five-plate list in
+  `../docs/HARDWARE_SPECS.md` describes the older 30-solenoid proposal.
 
-## Step 1 — print the coupon first, and check the solenoid fits
+## Step 1 — inspect the current assembly
 
-Print `00-PRINT-FIRST-solenoid-fit-coupon` alone. It is one socket. The solenoid
-body must go in a **7.5 x 10.5 mm** pocket about **12 mm deep**, with its plunger
-free to pass the 4.8 mm hole in the floor. If it does not fit, stop here: change
-the solenoid or the design before printing five plates. (Printed pockets come out
-a little tight; allow for it.)
+Confirm each of the ten plungers aligns with its intended string and fret.
+Check that each plunger moves freely and releases when unpowered.
 
-## Step 2 — print and assemble the mechanics (**TBD**)
+## Step 2 — confirm the wiring layout
 
-Print the rails, clamps, jaws, five plates and shims. Three print files are ready (the rail
-bed is named `01-rail-left` but holds **both rails**; they are the same part, and its moves
-reach X = 155 mm, so check your printer's real bed size first): the clamp
-bed (the finalized `02-upper-clamp-body-end ... (2)` file) holds 2 upper clamps and 2 jaws,
-about 2.2 hours with no supports; the plate bed (named `04-fret-1...`) holds **all five
-plates**, takes about 5.5 hours in ABS at 0.2 mm, and is sliced **with supports and a raft**, so
-cut the support out from under each plate's two mounting ears and out of the ear slots. **Mark the two upper clamps: the
-body-end and nut-end ones are not interchangeable** (their walls are 44.5 mm and
-39.0 mm apart). **No print file includes the 1 mm and 2 mm shims any more**, so print
-`05-height-shim-1mm` and `-2mm` separately (the earlier file printed them 0.9 mm and 1.95 mm,
-a little under their names, so measure them). The files do not say how
-they join, so assemble from your own drawing. Use the shims to set the plunger's
-distance from the string. Check for yourself that each socket sits over its
-string; the sockets are 7.1 mm apart on plate 1 and 7.9 mm on plate 5.
+Use the ten-position table in [`README.md`](README.md). String numbers are
+guitar numbering: 6 is low E and 1 is high e. D8–D17 are driver **inputs**,
+not coil power outputs. D2–D7 go to the six pick servos, low E first.
 
 ## Step 3 — flash the firmware, nothing else connected
 
@@ -52,15 +37,14 @@ python agap.py flash          # or open AGAP_Fretboard.ino in the Arduino IDE
 ```
 
 Board: *Arduino Mega or Mega 2560*. Then `python agap.py doctor`. It should report
-the AGAP fretboard firmware, **30 channels**, and the on-board chord search giving
-`x 2 0 4 0 2` for Bm (frets 0-5; the older three-fret search gives `x 2 0 x 0 2`). The doctor never moves anything.
+the AGAP fretboard firmware, **10 channels**, and `x 2 0 x 0 x` for Bm.
+The doctor never moves anything.
 
 ## Step 4 — wire the drivers (power off)
 
-Connect each plate's six drivers to its six consecutive channels
-(pin table in [`README.md`](README.md)). Check polarity and continuity with a
+Connect the ten driver inputs per the sparse pin table in [`README.md`](README.md). Check polarity and continuity with a
 multimeter before applying power; a reversed flyback diode fails at the first
-switch-off. Start with **one** solenoid, not thirty.
+switch-off. Start with **one** solenoid.
 
 ## Step 5 — power up one solenoid at a time
 
@@ -71,10 +55,10 @@ python agap.py bringup
 It asks for a safety confirmation, then tests the six pick arms, then **one**
 solenoid (string 6 = low E, fret 1) and asks whether it clicked. A failure sends
 STOP and tells you which pin to check. Only after one works, test the rest, plate
-by plate. It never energises two coils at once. Results go to `logs/`.
+one at a time. It never energises two coils at once. Results go to `logs/`.
 
-If `PRESS 6 1` moves the high-E socket instead, the plate is mounted the other
-way round: swap the wiring, not the firmware.
+If `PRESS 6 1` moves a different string, check D16 and the string numbering
+before changing the firmware.
 
 ## Step 6 — tune
 
@@ -119,7 +103,7 @@ if the board says it runs the other firmware.
 
 | Symptom | Likely cause |
 |---|---|
-| `doctor` says channels are not 30 | An old build is flashed; run `python agap.py flash` |
+| `doctor` says channels are not 10 | An old build is flashed; run `python agap.py flash` |
 | A solenoid does not move on `PRESS` | 12 V off, driver input not on that pin, flyback diode reversed, no common ground |
 | Wrong string moves | Plate mounted the other way round, or wires in the wrong order |
 | A chord sounds muted | Raise `SETTLE_MS` in the sketch (strum starts before the coils seat), or `KICK` |

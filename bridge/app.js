@@ -68,7 +68,7 @@
   }
 
   // ---------------------------------------------------------------- the fretboard picture
-  var X0 = 36, DX = 30, NUT = 56, DY = 36, FRETS = 5;
+  var X0 = 36, DX = 30, NUT = 56, DY = 36, FRETS = 3;
 
   function drawBoard(fingering) {
     var b = $("board");
@@ -80,7 +80,7 @@
     defs.appendChild(g);
     b.appendChild(defs);
     b.appendChild(sv("rect", { "class": "wood", x: X0 - 14, y: NUT, width: DX * 5 + 28, height: DY * FRETS, rx: 4 }));
-    [3, 5].forEach(function (f) {
+    [3].forEach(function (f) {
       b.appendChild(sv("circle", { "class": "inlay", cx: X0 + DX * 2.5, cy: NUT + DY * (f - 0.5), r: 5 }));
     });
     for (var k = 1; k <= FRETS; k++) {
@@ -256,7 +256,8 @@
     } else if (S.ui === "offline") {
       b.textContent = U.offlineReason(S.status, S.unreachable) === "board"
         ? "The bridge lost its link to the board. Check the USB cable."
-        : "Can't reach the bridge, so STOP cannot get through either. The board releases its coils by itself after 8 seconds without a command. Trying again…";
+        : "Can't reach the bridge, so STOP cannot get through either. The board releases its coils by itself after " +
+          (S.status && S.status.fretboard ? "1 second" : "8 seconds") + ". Trying again…";
     }
   }
 

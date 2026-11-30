@@ -59,6 +59,7 @@ MAX_SEQUENCE_FRETBOARD = 12
 BPM_RANGE = (20, 200)
 MIN_COMMAND_GAP_S = 0.15
 CALIB_MAX_HOLD_MS = 2000
+CALIB_MAX_HOLD_FRET_MS = 1000
 CALIB_MAX_REPS = 10
 CALIB_MIN_GAP_MS = 500
 LABEL_RE = re.compile(r"^[A-Za-z0-9]{1,8}$")
@@ -168,10 +169,18 @@ class ProcessLink:
             pass
 
 
+NATIVE_FRETS = frozenset(((5, 3), (1, 3), (4, 3), (3, 2), (1, 2),
+                          (4, 2), (2, 2), (0, 2), (0, 1), (1, 1)))
+
+
+def native_fret_available(string_idx, fret):
+    return fret == 0 or (string_idx, fret) in NATIVE_FRETS
+
+
 class SimLink:
     """A stand-in for development without a board. It is NOT an emulation of the firmware's
     timing or state. With fretboard=True it answers CHORD / SHOW / SEQUENCE with a fingering line in
-    the firmware's own format ('Bm -> x 2 0 4 0 2  (cost 9)'), solved by ChordAI over frets 0-5,
+    the firmware's own format ('Bm -> x 2 0 x 0 x  (cost 31)'), solved by ChordAI over installed frets,
     so the phone page has something real to draw. Otherwise it just echoes."""
 
     def __init__(self, fretboard=False):
@@ -183,7 +192,7 @@ class SimLink:
 
     def _fingering(self, name):
         try:
-            v = self._solve(name, 5)
+            v = self._solve(name, 3, native_fret_available)
         except (ValueError, KeyError):
             return "ERR unknown chord"
         shown = " ".join("x" if f < 0 else str(f) for f in v.frets)
@@ -322,7 +331,11 @@ class Bridge:
         return v
 
     def _string_fret(self, p):
-        return (self._int(p, "string", None, 1, 6), self._int(p, "fret", None, 1, 5))
+        string = self._int(p, "string", None, 1, 6)
+        fret = self._int(p, "fret", None, 1, 3)
+        if self.cfg.fretboard and not native_fret_available(6 - string, fret):
+            raise CommandError(400, "no solenoid at this string and fret")
+        return string, fret
 
     def _build_fret(self, action, p):
         if action == "chord":
@@ -356,7 +369,7 @@ class Bridge:
                 raise CommandError(403, "calib is disabled (start the bridge with --allow-calib)")
             self._need_untested_ok()
             string, fret = self._string_fret(p)
-            hold = self._int(p, "hold_ms", 1000, 100, CALIB_MAX_HOLD_MS)
+            hold = self._int(p, "hold_ms", 1000, 100, CALIB_MAX_HOLD_FRET_MS)
             reps = self._int(p, "reps", 3, 1, CALIB_MAX_REPS)
             gap = self._int(p, "gap_ms", 800, CALIB_MIN_GAP_MS, 10000)
             return ["CALIB %d %d %d %d %d" % (string, fret, hold, reps, gap)], reps * (hold + gap) / 1000.0 + 2.0
@@ -529,7 +542,7 @@ def main():
     ap.add_argument("--map", type=Path, default=DEFAULT_MAP)
     ap.add_argument("--token", help="API token (or set AGAP_BRIDGE_TOKEN); generated if omitted")
     ap.add_argument("--fretboard", action="store_true",
-                    help="drive the final 30-solenoid firmware (chord names), not the earlier chord-helper build")
+                    help="drive the current ten-solenoid fretboard firmware (chord names)")
     ap.add_argument("--allow-calib", action="store_true")
     ap.add_argument("--allow-unconfirmed", action="store_true",
                     help="allow buttons not marked confirmed in button_map.json (testing)")

@@ -1,7 +1,8 @@
 # Tuning guide (do this on the real build)
 
-None of the values in the firmware have been measured: they are placeholders
-(`README_AGAP.md` steps 2, 3, 5). This is the order to set them in. The
+The pick angles and D8–D17 pin map come from the local `AGAP3.0.ino` controller.
+The GitHub firmware's kick and hold PWM values have not been measured on the
+current build. This is the order to check them in. The
 rules of thumb below are mine, not from a datasheet. The advertised solenoid
 figure (0.2 N initial force) says nothing about force through the stroke or
 about holding, so **watch the coil temperature at every step and stop if it
@@ -19,10 +20,10 @@ Rules for the whole process:
 | Kick pulse (ms of full power) | `KICK <ms>` (10-300) | 60 | yes |
 | Hold power (percent) | `HOLD <percent>` (10-100) | 60/255, about 23% | yes |
 | Tempo | `TEMPO <bpm>` (20-200) | 50 | yes |
-| Pick arm end angles | `PICK <1-6> <A\|B> <deg>` (10-170) | 70 / 110 | yes |
-| Settle delay before strum | `SETTLE_MS` in the sketch | 15 ms | no, edit and re-flash |
+| Pick arm end angles | `PICK <1-6> <A\|B> <deg>` (10-170) | Per-string values from `AGAP3.0.ino` | yes |
+| Settle delay before strum | `SETTLE_MS` in the sketch | 150 ms from the press | no, edit and re-flash |
 | Gap between strings | `STRUM_GAP_MS` in the sketch | 18 ms | no, edit and re-flash |
-| Auto-release timeout | `CMD_TIMEOUT_MS` in the sketch | 8000 ms | no, edit and re-flash |
+| Auto-release timeout | `CMD_TIMEOUT_MS` in the sketch | 1000 ms | no, edit and re-flash |
 
 ## 1. Pick arms first (no solenoid power needed)
 
@@ -32,7 +33,7 @@ Rules for the whole process:
    the low-E one; write the pod-to-string order down and swap signal wires if
    it is wrong. (Wire order is fixed in the firmware, so it is a wiring fix.)
 2. `PLUCK 6` swings the low-E pick to its other side; repeat to swing back.
-3. `PICK 6 A 70` and `PICK 6 B 110` move each end. Adjust until the pick
+3. Use `PICKS` to read the compiled angles (`PICK 6 A 92`, `PICK 6 B 75` for low E). Adjust until the pick
    crosses its own string cleanly on both swings and clears the next string.
 4. Repeat for strings 5 to 1. Check the sound with the strings tuned.
 5. `SAVE`.
@@ -52,7 +53,7 @@ travel, so watch for an arm hitting its stop or the neighbouring string.
 
 ## 3. Hold: the lowest power that keeps it pressed
 
-1. With the kick set, run `CALIB 6 1 3000 3 1500` at `HOLD 40` (helper build: `CALIB EM 3000 3 1500`).
+1. With the kick set, run `CALIB 6 1 1000 3 1500` at `HOLD 40` (helper build: `CALIB EM 3000 3 1500`). The fretboard firmware caps each hold at 1 second.
 2. If the button creeps back up during the hold, raise `HOLD` by 5 percent.
    Once it holds steadily, add about 5-10 percent margin.
 3. Run a few holds of the longest length you will use, then **feel the coil and
@@ -70,7 +71,7 @@ travel, so watch for an arm hitting its stop or the neighbouring string.
 
 `TEMPO 50`, then `SEQUENCE C G AM F`. Raise the tempo until chord changes
 start to sound late or muted, then back off. With the placeholder timings one
-chord takes at least about 0.2 s (kick 60 + settle 15 + five 18 ms strum gaps),
+chord takes at least about 0.24 s (settle 150 + five 18 ms strum gaps),
 and the previous button also has to release, so there is a floor on tempo that
 only the real build can show.
 

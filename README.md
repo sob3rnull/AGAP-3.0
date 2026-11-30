@@ -2,7 +2,7 @@
 
 A robot that plays a real guitar. **New here? Read [`docs/SYSTEM_FLOW.md`](docs/SYSTEM_FLOW.md)** for a plain-words overview and the system flow.
 
-**The final design fingers chords directly:** five printed plates (one per fret, frets 1-5) hold **30 solenoids**, one per string per fret; the board solves each chord into a fingering and presses only the solenoids it needs (never more than six at once), then six servo picks strum. Firmware, manual and wiring: [`AGAP_Fretboard/`](AGAP_Fretboard/). This repo also keeps the two earlier designs for reference, plus standalone software.
+**The current build fingers chords directly:** ten installed solenoids on frets 1–3, with Mega driver inputs D8–D17 and six servo picks on D2–D7. The on-board search only uses installed positions. Firmware and wiring: [`AGAP_Fretboard/`](AGAP_Fretboard/). The older 30-solenoid plan remains in the historical design docs.
 
 
 **Testing:** `python agap.py selftest` runs every automated test, including the real sketches on a simulated Arduino. What that covers, the bugs it found, and the ordered bench-test checklist for the real robot are in [`docs/TEST_PLAN.md`](docs/TEST_PLAN.md).
@@ -30,15 +30,15 @@ something misbehaves, that transcript is the first thing to look at.
 power-up order are in [`AGAP_Fretboard/USER_MANUAL.md`](AGAP_Fretboard/USER_MANUAL.md).
 
 - **[`tools/agap_control.cpp`](tools/agap_control.cpp) — the C++ command-line tool** (Windows, Linux, macOS, Raspberry Pi): `agap_control --port COM5 chord Bm` sends the chord and draws the fingering the board answered; strict argument checks; `--helper` for the earlier firmware. 212 unit checks + 15 end-to-end tests against the real firmware logic.
-- **[`AGAP_Fretboard/`](AGAP_Fretboard/) — final design (30 solenoids, frets 1-5).** The firmware for the printed set in [`docs/HARDWARE_SPECS.md`](docs/HARDWARE_SPECS.md): on-board chord search (a C++ port of ChordAI, checked against the Python on every chord), 30 driver channels on four ports, a six-coil limit, six-servo AutoStrummer, saved tuning. Compiles for the Mega and passes its tests in CI; **not yet run on a board**.
+- **[`AGAP_Fretboard/`](AGAP_Fretboard/) — current build (ten solenoids, frets 1–3).** Sparse on-board chord search, D8–D17 drivers, a six-coil limit, six servo picks and saved tuning. Compiles for the Mega and passes simulated tests; **not yet run on this board**.
 - **[`AGAP_HelperButton/`](AGAP_HelperButton/) — earlier design, kept for reference.** 10 solenoids press the buttons of a purchased chord helper. The part list for the final design no longer includes the helper.
-- **[`AGAP_Mega/`](AGAP_Mega/) — first design, kept for reference.** 18 solenoids on frets 1-3 with an on-board chord search; the final design extends this idea to 5 frets.
+- **[`AGAP_Mega/`](AGAP_Mega/) — first design, kept for reference.** 18 solenoids on frets 1–3 with an on-board chord search.
 - **[`ChordAI/`](ChordAI/) — the "AI search engine software", standalone.** A plain-Python port of the barre-to-open chord search, with no robot/hardware needed at all — the original spec's requirement that the chord simplifier work on its own as a practice tool. Also does the reverse: name the chord from a fretted shape, then simplify it. 21 passing tests.
 - **[`bridge/`](bridge/) — remote control (fretboard and earlier helper modes).** A locked-down HTTP bridge (token, allowlisted actions, STOP always wins) plus **"AGAP Stage"**, a musical-theme phone page that draws the fingering on a fretboard (screenshots in [`bridge/README.md`](bridge/README.md)), so the robot can be driven from another device behind a tunnel/VPN. Try it with no hardware: `python agap.py demo` (runs the page on the real firmware logic). 85 Python tests + 44 JavaScript checks, including 14 that drive the real sketch; not yet run against a real board.
 
 All three sketches compile clean against `arduino:avr:mega` (checked by `arduino-cli`, also in CI).
 
-## Can each feature run on an Arduino?
+## Original 18-solenoid proposal: Arduino feasibility (historical)
 
 | Feature (from the project sheet) | Uno | Mega 2560 | How the sketch does it |
 |---|---|---|---|
@@ -60,9 +60,9 @@ An Uno would need 2× PCA9685 or shift registers, and it has only one UART, whic
 
 ## Serial commands (USB 115200, Bluetooth/Nextion 9600)
 ```
-SHOW Bm          -> Bm -> x 2 0 x 0 2   (AI voicing only)
+SHOW Bm          -> Bm -> x 2 0 x 0 x   (installed-position voicing only)
 CHORD F#m7       press + strum
-RAW x 3 2 0 1 0  explicit frets 6th..1st
+RAW x 3 2 0 x 0  explicit installed frets 6th..1st
 PROG C G Am F    load progression
 MODE TEACH | MODE ASSIST, NEXT, PREV, STRUM [D|U], STOP, STATUS
 TEMPO 40, HOLD 30, KICK 40, PLUCK 1-6 (calibration)

@@ -152,14 +152,14 @@ def parse_chord(text: str) -> tuple[int, Quality]:
     return pc % 12, quality
 
 
-def solve(chord_name: str, max_fret: int = 3) -> Voicing:
+def solve(chord_name: str, max_fret: int = 3, available=None) -> Voicing:
     """The main feature: chord name -> easiest voicing within frets 0..max_fret."""
     root, quality = parse_chord(chord_name)
-    best = _search(root, quality, max_fret)
+    best = _search(root, quality, max_fret, available)
     return Voicing(frets=best[0], cost=best[1], root=root, quality=quality)
 
 
-def _search(root: int, quality: Quality, max_fret: int) -> tuple[tuple, int]:
+def _search(root: int, quality: Quality, max_fret: int, available=None) -> tuple[tuple, int]:
     n = len(quality.intervals)
     best = {"frets": None, "cost": 10**9}
     cur = [MUTED] * NUM_STRINGS
@@ -195,6 +195,8 @@ def _search(root: int, quality: Quality, max_fret: int) -> tuple[tuple, int]:
                 best["frets"] = tuple(cur)
             return
         for f in range(0, max_fret + 1):
+            if available is not None and not available(s, f):
+                continue
             k = tone_index((OPEN_PC[s] + f) % 12)
             if k < 0:
                 continue  # constraint: only chord tones allowed

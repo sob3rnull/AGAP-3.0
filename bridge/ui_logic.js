@@ -7,7 +7,7 @@
   "use strict";
 
   var STRING_NAMES = ["E", "A", "D", "G", "B", "e"];   // low E first, as the firmware numbers them
-  var MAX_FRET = 5;                                    // the plates cover frets 1-5
+  var MAX_FRET = 3;                                    // installed actuators cover frets 1-3
   var MAX_SEQUENCE = 16, BPM_MIN = 20, BPM_MAX = 200, BPM_DEFAULT = 50;
   // The same rule as CHORD_NAME_RE in agap_bridge.py (the bridge re-checks it; this is for early feedback).
   var CHORD_RE = /^[A-Ga-g][#b]?[A-Za-z0-9+\-]{0,10}$/;
@@ -26,7 +26,7 @@
     { name: "Ballad", chords: ["Am", "F", "C", "G"] }
   ];
 
-  // "Bm -> x 2 0 4 0 2  (cost 9)"  ->  { name: "Bm", frets: [-1,2,0,4,0,2], cost: 9 }
+  // "Bm -> x 2 0 x 0 x  (cost 31)" -> { name: "Bm", frets: [-1,2,0,-1,0,-1], cost: 31 }
   function parseFingering(line) {
     if (typeof line !== "string") return null;
     var m = /^(\S+) -> ((?:[x0-9] ){5}[x0-9])(?: +\(cost (-?\d+)\))? *$/.exec(line);

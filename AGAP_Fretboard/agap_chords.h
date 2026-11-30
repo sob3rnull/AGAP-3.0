@@ -11,7 +11,7 @@
 // (AGAP_Fretboard/tests). Keep the tables and costs in step with the Python.
 //
 // Strings are indexed 0 = low E ... 5 = high e. A fret is -1 (muted) or
-// 0..maxFret. The fretboard has solenoids on frets 1-5, so callers pass
+// 0..maxFret. The current fretboard has sparse solenoids on frets 1-3, so callers pass
 // maxFret = 5.
 
 namespace agap {
@@ -124,6 +124,7 @@ struct Search {
   uint8_t root;
   const Quality* q;
   uint8_t maxFret;
+  bool (*available)(uint8_t, uint8_t);
   int8_t cur[6];
   int8_t best[6];
   int16_t bestCost;
@@ -167,6 +168,7 @@ struct Search {
       return;
     }
     for (int8_t f = 0; f <= (int8_t)maxFret; f++) {
+      if (available && !available(s, (uint8_t)f)) continue;
       int8_t k = toneIndex((uint8_t)((OPEN_PC[s] + f) % 12));
       if (k < 0) continue;  // only chord tones may sound
       cur[s] = f;
@@ -181,7 +183,8 @@ struct Search {
 
 // Fills `out` with the lowest-cost fingering using frets 0..maxFret. Returns
 // false if the name is not a chord this table knows.
-inline bool solveChord(const char* name, uint8_t maxFret, Voicing& out) {
+inline bool solveChord(const char* name, uint8_t maxFret, Voicing& out,
+                       bool (*available)(uint8_t, uint8_t) = 0) {
   uint8_t root;
   const Quality* q;
   if (!parseChord(name, root, q)) return false;
@@ -189,6 +192,7 @@ inline bool solveChord(const char* name, uint8_t maxFret, Voicing& out) {
   s.root = root;
   s.q = q;
   s.maxFret = maxFret;
+  s.available = available;
   s.bestCost = 32767;
   for (uint8_t i = 0; i < 6; i++) s.cur[i] = s.best[i] = MUTED;
   s.dfs(0, 0, 0);

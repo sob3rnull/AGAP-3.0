@@ -51,21 +51,23 @@ QUIET = 0.4        # then until the board has been silent this long
 CHANNEL_PINS = ["D22", "D23", "D24", "D25", "D26", "D27", "D28", "D29", "D37", "D36"]
 
 
+FRET_POSITIONS = ((1, 3), (5, 3), (2, 3), (3, 2), (5, 2),
+                  (2, 2), (4, 2), (6, 2), (6, 1), (5, 1))  # channels D8-D17
+
+
 def fret_channel(string_number, fret):
-    """Solenoid channel for a string (1 = high e ... 6 = low E) and fret 1-5.
-    One plate (one fret) owns six consecutive channels; see AGAP_Fretboard/agap_fret.h."""
-    return (fret - 1) * 6 + (6 - string_number)
+    """Installed channel for (guitar string 1-6, fret 1-3), or -1."""
+    try:
+        return FRET_POSITIONS.index((string_number, fret))
+    except ValueError:
+        return -1
 
 
 def fret_channel_pin(channel):
-    """The Mega pin for a fretboard channel (PORTA, PORTC, PORTL, then PORTK)."""
-    if channel < 8:
-        return "D%d" % (22 + channel)
-    if channel < 16:
-        return "D%d" % (37 - (channel - 8))
-    if channel < 24:
-        return "D%d" % (49 - (channel - 16))
-    return "A%d" % (8 + channel - 24)
+    """The Mega digital pin for an installed fretboard channel."""
+    if not 0 <= channel < len(FRET_POSITIONS):
+        raise ValueError("no such fretboard channel")
+    return "D%d" % (8 + channel)
 
 
 def firmware_kind(lines):
@@ -357,7 +359,7 @@ def diagnose(boot_lines, session, buttons):
 
 
 def diagnose_fretboard(banner, ver_lines, version, session):
-    """Read-only checks for the 30-solenoid fretboard firmware. Sends only
+    """Read-only checks for the ten-solenoid fretboard firmware. Sends only
     VERSION, FRETS, SHOW, STATUS and PICKS, none of which moves anything."""
     checks = []
     add = lambda *a: checks.append(Check(*a))
@@ -365,18 +367,18 @@ def diagnose_fretboard(banner, ver_lines, version, session):
     add("ok", "Firmware version", version or "VERSION answered", "")
 
     frets = session.ask("FRETS")
-    if any("30 channels" in l for l in frets):
-        add("ok", "Channels", "6 strings x 5 frets = 30 solenoid channels.", "")
+    if any("10 channels on frets 1-3" in l for l in frets):
+        add("ok", "Channels", "Ten installed solenoid channels on frets 1-3.", "")
     else:
         add("fail", "Channels", "firmware says: %s" % (" | ".join(frets) or "nothing"),
-            "The printed design has 30 solenoids (five six-socket plates). Re-flash `python agap.py flash`.")
+            "This build uses ten mapped positions on frets 1-3. Re-flash `python agap.py flash`.")
 
     shown = session.ask("SHOW Bm")
-    if any("x 2 0 4 0 2" in l for l in shown):
-        add("ok", "On-board chord search", "Bm gives x 2 0 4 0 2, the known answer with frets 0-5.", "")
+    if any("x 2 0 x 0 x" in l for l in shown):
+        add("ok", "On-board chord search", "Bm gives x 2 0 x 0 x using installed positions.", "")
     else:
         add("fail", "On-board chord search", "SHOW Bm gave: %s" % (" | ".join(shown) or "nothing"),
-            "Expected x 2 0 4 0 2. The chord search on the board disagrees with ChordAI; re-flash, "
+            "Expected x 2 0 x 0 x. The board disagrees with the ten-channel profile; re-flash, "
             "and if it persists send logs/ to whoever maintains the firmware.")
 
     status = session.ask("STATUS")
@@ -515,8 +517,8 @@ FRET_CONSOLE_HELP = """Type a command and press Enter. Examples:
   chord Em            solve the fingering, press the solenoids, strum
   show Bm             print the fingering only (moves nothing)
   seq C G Am F bpm 60 play a progression
-  raw x 3 2 0 1 0     press an explicit fingering (frets 0-5, x = muted)
-  press 6 1 / release 6 1 / release all    one solenoid: string 6 = low E, fret 1-5
+  raw x 3 2 0 x 0     press an explicit installed fingering (frets 0-3, x = muted)
+  press 6 1 / release 6 1 / release all    one installed solenoid: string 6 = low E
   stop                release everything now
   picks / pick 6 A 70 / pluck 6     pick-arm tuning     (see docs/TUNING_GUIDE.md)
   kick 80 / hold 30 / tempo 50 / save    tuning
@@ -613,9 +615,9 @@ def yes_no(question, input_fn):
 
 
 def run_fret_channels(session, boot_lines, input_fn, print_fn, record, results_path):
-    """Step 3 for the 30-solenoid fretboard: one coil at a time, never two."""
+    """Step 3 for the ten-solenoid fretboard: one coil at a time, never two."""
     print_fn("\nStep 3/3: solenoids. Start with just one: string 6 (low E), fret 1.")
-    order = [(string, fret) for fret in range(1, 6) for string in range(6, 0, -1)]  # plate by plate
+    order = sorted(FRET_POSITIONS, key=lambda pos: (pos[1], -pos[0]))
     todo = [order[0]]
     done_first = False
     while todo:
@@ -779,7 +781,7 @@ def cmd_flash(args):
         return 1
     print("Close the Serial Monitor and any other program using %s first." % port)
     sketch = getattr(args, "sketch", "fretboard")
-    print("Flashing the %s firmware." % ("final fretboard (30 solenoids)" if sketch == "fretboard"
+    print("Flashing the %s firmware." % ("direct fretboard (10 solenoids)" if sketch == "fretboard"
                                          else "earlier chord-helper"))
     for cmd in flash_commands(cli, port, sketch):
         print("\n$ " + " ".join(cmd))
@@ -792,7 +794,7 @@ def cmd_flash(args):
 
 
 def bridge_command(args, port=None):
-    """The command that starts the remote bridge. It drives the final 30-solenoid
+    """The command that starts the remote bridge. It drives the direct fretboard
     firmware unless --helper asks for the earlier chord-helper protocol."""
     cmd = [sys.executable, str(ROOT / "bridge" / "agap_bridge.py")]
     if not getattr(args, "helper", False):
@@ -1023,7 +1025,7 @@ def build_parser():
     d.add_argument("--http-port", type=int, help="port for the page (default 8080)")
     fl = sub.add_parser("flash")
     fl.add_argument("--sketch", choices=sorted(SKETCHES), default="fretboard",
-                    help="fretboard = final 30-solenoid design (default); helper = earlier chord-helper build")
+                    help="fretboard = ten-solenoid direct fretting (default); helper = earlier chord-helper build")
     b = sub.add_parser("bridge")
     b.add_argument("--simulate", action="store_true", help="no board: try the page against a stand-in")
     b.add_argument("--allow-unconfirmed", action="store_true",

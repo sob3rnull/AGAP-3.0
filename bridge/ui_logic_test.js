@@ -12,25 +12,25 @@ function test(name, fn) {
 
 // ---- reading the board's fingering line -------------------------------------------------
 test("parses the line the firmware prints for CHORD / SHOW", () => {
-  assert.deepStrictEqual(U.parseFingering("Bm -> x 2 0 4 0 2  (cost 9)"),
-    { name: "Bm", frets: [-1, 2, 0, 4, 0, 2], cost: 9 });
+  assert.deepStrictEqual(U.parseFingering("Bm -> x 2 0 x 0 x  (cost 31)"),
+    { name: "Bm", frets: [-1, 2, 0, -1, 0, -1], cost: 31 });
 });
 test("parses a RAW line, which has no cost", () => {
-  const f = U.parseFingering("RAW -> x 3 2 0 1 0 ");
+  const f = U.parseFingering("RAW -> x 3 2 0 x 0 ");
   assert.strictEqual(f.name, "RAW"); assert.strictEqual(f.cost, null);
-  assert.deepStrictEqual(f.frets, [-1, 3, 2, 0, 1, 0]);
+  assert.deepStrictEqual(f.frets, [-1, 3, 2, 0, -1, 0]);
 });
 test("parses sharps and extensions in the name", () => {
-  assert.strictEqual(U.parseFingering("F#m7 -> 2 4 2 2 2 2  (cost 20)").name, "F#m7");
+  assert.strictEqual(U.parseFingering("F#m7 -> 2 0 2 2 x 0  (cost 20)").name, "F#m7");
 });
 test("rejects errors, echoes and garbage", () => {
   ["ERR unknown chord", "CHORD Bm", "", "STOPPED", "Bm -> x 2 0 4 0", "Bm -> x 2 0 4 0 2 9", "Bm -> x 2 0 4 0 9",
    "Bm -> x 2 0 4 0 -3", "-> 1 2 3 4 5 5", null, undefined, 42].forEach((s) =>
     assert.strictEqual(U.parseFingering(s), null, String(s)));
 });
-test("a fret above 5 is not accepted (the plates only go to fret 5)", () => {
-  assert.strictEqual(U.parseFingering("X -> 0 0 0 0 0 6"), null);
-  assert.notStrictEqual(U.parseFingering("X -> 0 0 0 0 0 5"), null);
+test("a fret above 3 is not accepted", () => {
+  assert.strictEqual(U.parseFingering("X -> 0 0 0 0 0 4"), null);
+  assert.notStrictEqual(U.parseFingering("X -> 0 0 0 0 0 3"), null);
 });
 test("the latest fingering wins and errors after it do not erase it", () => {
   const log = [{ line: "C -> x 3 2 0 1 0  (cost 3)" }, { line: "STRUMMED" }, { line: "Am -> x 0 2 2 1 0  (cost 3)" },
@@ -90,7 +90,7 @@ test("the default progression the firmware prints at power-up is not shown as no
   assert.strictEqual(U.latestFingering(BOOT), null);
 });
 test("a chord played after power-up is shown", () => {
-  assert.strictEqual(U.latestFingering(BOOT.concat([{ line: "Bm -> x 2 0 4 0 2  (cost 9)" }])).name, "Bm");
+  assert.strictEqual(U.latestFingering(BOOT.concat([{ line: "Bm -> x 2 0 x 0 x  (cost 31)" }])).name, "Bm");
 });
 test("a board that resets mid-session clears the old chord", () => {
   const log = BOOT.concat([{ line: "Bm -> x 2 0 4 0 2  (cost 9)" }], BOOT);

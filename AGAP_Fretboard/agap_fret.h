@@ -3,51 +3,42 @@
 
 #include <stdint.h>
 
-// The fretboard: one solenoid per string per fret on frets 1-5, 30 in all,
-// held in five six-socket plates (04-fret-1 ... 04-fret-5). Pure mapping logic,
-// no Arduino calls, so it is unit-tested on a PC.
-//
-// Strings are 0 = low E ... 5 = high e. Open strings (fret 0) have no solenoid.
-//
-// Channel numbering keeps each plate's six solenoids together, so one cable
-// harness serves one plate:
-//     channel = (fret - 1) * 6 + string          fret 1 = channels 0-5, ...
-//
-// Output pins (placeholders until the real wiring is chosen; the sketch's
-// Timer2 interrupt drives all four ports at once):
-//     channels  0- 7  PORTA bit 0-7   D22 D23 D24 D25 D26 D27 D28 D29
-//     channels  8-15  PORTC bit 0-7   D37 D36 D35 D34 D33 D32 D31 D30
-//     channels 16-23  PORTL bit 0-7   D49 D48 D47 D46 D45 D44 D43 D42
-//     channels 24-29  PORTK bit 0-5   A8  A9  A10 A11 A12 A13
-
+// Physical wiring from AGAP3.0.ino. Strings are indexed 0 = low E
+// (guitar string 6) through 5 = high e (guitar string 1). Channel n uses D8+n.
 namespace agap {
 
 constexpr uint8_t FRET_STRINGS = 6;
-constexpr uint8_t FRET_COUNT = 5;
-constexpr uint8_t FRET_CHANNELS = FRET_STRINGS * FRET_COUNT;  // 30
-
-// A fingering presses at most one fret per string, so never more than six
-// coils at once. The power supply is sized for this, and raw single-channel
-// commands are held to the same limit.
+constexpr uint8_t FRET_COUNT = 3;
+constexpr uint8_t FRET_CHANNELS = 10;
 constexpr uint8_t MAX_COILS = 6;
 
-// Channel for (string, fret), or -1 if there is no solenoid there.
+constexpr uint8_t CHANNEL_STRING[FRET_CHANNELS] = {5, 1, 4, 3, 1, 4, 2, 0, 0, 1};
+constexpr uint8_t CHANNEL_FRET[FRET_CHANNELS] = {3, 3, 3, 2, 2, 2, 2, 2, 1, 1};
+constexpr uint8_t CHANNEL_PIN[FRET_CHANNELS] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+
 inline int8_t fretChannel(uint8_t stringIdx, uint8_t fret) {
   if (stringIdx >= FRET_STRINGS || fret < 1 || fret > FRET_COUNT) return -1;
-  return (int8_t)((fret - 1) * FRET_STRINGS + stringIdx);
+  for (uint8_t ch = 0; ch < FRET_CHANNELS; ch++)
+    if (CHANNEL_STRING[ch] == stringIdx && CHANNEL_FRET[ch] == fret) return (int8_t)ch;
+  return -1;
 }
 
-inline uint8_t channelString(uint8_t channel) { return (uint8_t)(channel % FRET_STRINGS); }
-inline uint8_t channelFret(uint8_t channel) { return (uint8_t)(channel / FRET_STRINGS + 1); }
+inline uint8_t channelString(uint8_t channel) { return CHANNEL_STRING[channel]; }
+inline uint8_t channelFret(uint8_t channel) { return CHANNEL_FRET[channel]; }
+inline uint8_t channelPin(uint8_t channel) { return CHANNEL_PIN[channel]; }
 
-// Every entry must be -1 (muted) or 0..5.
+inline bool fretAvailable(uint8_t stringIdx, uint8_t fret) {
+  return fret == 0 || fretChannel(stringIdx, fret) >= 0;
+}
+
 inline bool voicingFits(const int8_t fret[6]) {
-  for (uint8_t s = 0; s < FRET_STRINGS; s++)
+  for (uint8_t s = 0; s < FRET_STRINGS; s++) {
     if (fret[s] < -1 || fret[s] > (int8_t)FRET_COUNT) return false;
+    if (fret[s] > 0 && fretChannel(s, (uint8_t)fret[s]) < 0) return false;
+  }
   return true;
 }
 
-// Bit s set = string s sounds (open or fretted). Used as the strum mask.
 inline uint8_t soundingMask(const int8_t fret[6]) {
   uint8_t m = 0;
   for (uint8_t s = 0; s < FRET_STRINGS; s++)
@@ -55,26 +46,34 @@ inline uint8_t soundingMask(const int8_t fret[6]) {
   return m;
 }
 
-// The solenoids a fingering needs, lowest string first. Open and muted
-// strings need none. Returns how many were written to out (at most 6).
+// Caller validates voicingFits first. No missing channel is cast to uint8_t.
 inline uint8_t voicingChannels(const int8_t fret[6], uint8_t out[6]) {
   uint8_t n = 0;
   for (uint8_t s = 0; s < FRET_STRINGS; s++)
-    if (fret[s] >= 1) out[n++] = (uint8_t)fretChannel(s, (uint8_t)fret[s]);
+    if (fret[s] >= 1) {
+      int8_t ch = fretChannel(s, (uint8_t)fret[s]);
+      if (ch >= 0) out[n++] = (uint8_t)ch;
+    }
   return n;
 }
 
-// The 32-bit channel word split into the four port bytes the interrupt writes.
-struct PortBytes {
-  uint8_t a, c, l, k;
-};
+// Mega 2560 pin mapping: D8-9 PH5-6, D10-13 PB4-7,
+// D14-15 PJ1-0, D16-17 PH1-0. Preserve every other bit on these ports.
+constexpr uint8_t DRIVER_H_MASK = 0x63;
+constexpr uint8_t DRIVER_B_MASK = 0xF0;
+constexpr uint8_t DRIVER_J_MASK = 0x03;
+
+struct PortBytes { uint8_t h, b, j; };
 
 inline PortBytes splitMask(uint32_t m) {
   PortBytes p;
-  p.a = (uint8_t)(m & 0xFF);
-  p.c = (uint8_t)((m >> 8) & 0xFF);
-  p.l = (uint8_t)((m >> 16) & 0xFF);
-  p.k = (uint8_t)((m >> 24) & 0x3F);  // only 6 of PORTK's 8 bits are used
+  p.h = (uint8_t)(((m & (1ul << 0)) ? (1u << 5) : 0) |
+                  ((m & (1ul << 1)) ? (1u << 6) : 0) |
+                  ((m & (1ul << 8)) ? (1u << 1) : 0) |
+                  ((m & (1ul << 9)) ? (1u << 0) : 0));
+  p.b = (uint8_t)(((m >> 2) & 0x0F) << 4);
+  p.j = (uint8_t)(((m & (1ul << 6)) ? (1u << 1) : 0) |
+                  ((m & (1ul << 7)) ? (1u << 0) : 0));
   return p;
 }
 

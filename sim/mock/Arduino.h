@@ -55,6 +55,8 @@ class __FlashStringHelper;
 // ---- AVR registers the sketch uses (one translation unit, so static is fine) ----
 static volatile uint8_t DDRA, DDRC, DDRL, DDRK;
 static volatile uint8_t PORTA, PORTC, PORTL, PORTK;
+static volatile uint8_t DDRH, DDRB, DDRJ;
+static volatile uint8_t PORTH, PORTB, PORTJ;
 static volatile uint8_t TCCR2A, TCCR2B, OCR2A, TIMSK2;
 constexpr int CS21 = 1, TOIE2 = 0, OCIE2A = 1;
 

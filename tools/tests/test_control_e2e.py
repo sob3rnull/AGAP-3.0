@@ -59,12 +59,16 @@ def tearDownModule():
         shutil.rmtree(_dir, ignore_errors=True)
 
 
+NATIVE_CHANNELS = {(1, 3): 0, (5, 3): 1, (2, 3): 2, (3, 2): 3, (5, 2): 4,
+                   (2, 2): 5, (4, 2): 6, (6, 2): 7, (6, 1): 8, (5, 1): 9}
+
+
 def mask_for(fingering):
-    """Channel mask for "x 2 0 4 0 2", worked out independently of the firmware: channel = (fret-1)*6 + string."""
+    """Expected D8-D17 mask, independently enumerated from AGAP3.0.ino."""
     m = 0
     for s, c in enumerate(fingering.split()):
         if c not in ("x", "0"):
-            m |= 1 << ((int(c) - 1) * 6 + s)
+            m |= 1 << NATIVE_CHANNELS[(6 - s, int(c))]
     return m
 
 
@@ -210,11 +214,11 @@ class TestToolAgainstTheRealFirmware(unittest.TestCase):
         rc, human, sent = self.w.run("chord", "Bm")
         self.assertEqual(rc, 0, human)
         self.assertEqual(sent, ["CHORD Bm"])
-        self.assertIn("Bm -> x 2 0 4 0 2  (cost 9)", human)
-        self.assertEqual(human.count("@"), 3, human)                   # one mark per pressed coil
+        self.assertIn("Bm -> x 2 0 x 0 x  (cost 31)", human)
+        self.assertEqual(human.count("@"), 1, human)                   # one mark per pressed coil
         self.assertIn("E  A  D  G  B  e", human)
-        self.assertEqual(self.w.wait_pins(lambda m: m == mask_for("x 2 0 4 0 2"), "exactly the three Bm coils"),
-                         mask_for("x 2 0 4 0 2"))
+        self.assertEqual(self.w.wait_pins(lambda m: m == mask_for("x 2 0 x 0 x"), "the Bm coil"),
+                         mask_for("x 2 0 x 0 x"))
 
     def test_show_draws_without_moving_anything(self):
         rc, human, sent = self.w.run("show", "F#m7")
@@ -235,16 +239,16 @@ class TestToolAgainstTheRealFirmware(unittest.TestCase):
 
     def test_press_and_release_one_coil(self):
         self.assertEqual(self.w.run("press", "6", "1")[2], ["PRESS 6 1"])
-        self.w.wait_pins(lambda m: m == 1 << 0, "string 6 (low E) at fret 1 = channel 0")
+        self.w.wait_pins(lambda m: m == 1 << 8, "string 6 (low E) at fret 1 = D16")
         self.assertEqual(self.w.run("release", "6", "1")[2], ["RELEASE 6 1"])
         self.w.wait_pins(lambda m: m == 0, "released")
 
     def test_raw_fingering_is_drawn_too(self):
-        rc, human, sent = self.w.run("raw", "x", "3", "2", "0", "1", "0")
+        rc, human, sent = self.w.run("raw", "x", "3", "2", "0", "x", "0")
         self.assertEqual(rc, 0, human)
-        self.assertEqual(sent, ["RAW x 3 2 0 1 0"])
-        self.assertEqual(human.count("@"), 3)
-        self.w.wait_pins(lambda m: m == mask_for("x 3 2 0 1 0"), "the raw fingering pressed")
+        self.assertEqual(sent, ["RAW x 3 2 0 x 0"])
+        self.assertEqual(human.count("@"), 2)
+        self.w.wait_pins(lambda m: m == mask_for("x 3 2 0 x 0"), "the raw fingering pressed")
 
     def test_a_chord_the_firmware_refuses_gives_a_nonzero_exit_code(self):
         rc, human, sent = self.w.run("chord", "Czzz")           # a legal-looking name the solver does not know

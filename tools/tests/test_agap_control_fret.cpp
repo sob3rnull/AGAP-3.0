@@ -109,11 +109,11 @@ static void test_strum() {
 
 static void test_press_and_release_take_a_string_and_a_fret() {
   CHECK_STR(plan("press", V({"6", "1"})).steps[0].line, "PRESS 6 1");
-  CHECK_STR(plan("press", V({"1", "5"})).steps[0].line, "PRESS 1 5");
+  CHECK_STR(plan("press", V({"1", "3"})).steps[0].line, "PRESS 1 3");
   CHECK_STR(plan("release", V({"3", "2"})).steps[0].line, "RELEASE 3 2");
   CHECK_STR(plan("release", V({"all"})).steps[0].line, "RELEASE ALL");
   CHECK_STR(plan("release", V({"ALL"})).steps[0].line, "RELEASE ALL");
-  const char* bad[][2] = {{"0", "1"}, {"7", "1"}, {"1", "0"}, {"1", "6"}, {"a", "1"}, {"1", "b"}, {"-1", "1"}, {"1.5", "1"}, {"", "1"}};
+  const char* bad[][2] = {{"0", "1"}, {"7", "1"}, {"1", "0"}, {"1", "6"}, {"1", "2"}, {"3", "1"}, {"a", "1"}, {"1", "b"}, {"-1", "1"}, {"1.5", "1"}, {"", "1"}};
   for (auto& b : bad) {
     CHECK(!plan("press", V({b[0], b[1]})).ok());
     CHECK(!plan("release", V({b[0], b[1]})).ok());
@@ -124,13 +124,14 @@ static void test_press_and_release_take_a_string_and_a_fret() {
 }
 
 static void test_raw_takes_exactly_six_values() {
-  CHECK_STR(plan("raw", V({"x", "3", "2", "0", "1", "0"})).steps[0].line, "RAW x 3 2 0 1 0");
-  CHECK_STR(plan("raw", V({"X", "3", "2", "0", "1", "0"})).steps[0].line, "RAW x 3 2 0 1 0");
+  CHECK_STR(plan("raw", V({"x", "3", "2", "0", "x", "0"})).steps[0].line, "RAW x 3 2 0 x 0");
+  CHECK_STR(plan("raw", V({"X", "3", "2", "0", "x", "0"})).steps[0].line, "RAW x 3 2 0 x 0");
   CHECK(!plan("raw", V({"x", "3", "2", "0", "1"})).ok());
-  CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "0", "0"})).ok());
-  CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "6"})).ok());
-  CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "-1"})).ok());
-  CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "y"})).ok());
+  CHECK(!plan("raw", V({"x", "3", "2", "0", "x", "0", "0"})).ok());
+  CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "0"})).ok());
+  CHECK(!plan("raw", V({"x", "3", "2", "0", "x", "6"})).ok());
+  CHECK(!plan("raw", V({"x", "3", "2", "0", "x", "-1"})).ok());
+  CHECK(!plan("raw", V({"x", "3", "2", "0", "x", "y"})).ok());
 }
 
 static void test_sequence_builds_tempo_then_sequence_and_streams() {
@@ -217,13 +218,13 @@ static void test_detect_which_firmware_is_on_the_board() {
 
 static void test_fingering_lines_are_read_like_the_pages_parser_reads_them() {
   Fingering f;
-  CHECK(parseFingering("Bm -> x 2 0 4 0 2  (cost 9)", f));
+  CHECK(parseFingering("Bm -> x 2 0 x 0 x  (cost 31)", f));
   CHECK_STR(f.name, "Bm");
-  CHECK(f.frets[0] == -1 && f.frets[1] == 2 && f.frets[2] == 0 && f.frets[3] == 4 && f.frets[4] == 0 && f.frets[5] == 2);
-  CHECK(f.hasCost && f.cost == 9);
-  CHECK(parseFingering("RAW -> x 3 2 0 1 0 ", f));
+  CHECK(f.frets[0] == -1 && f.frets[1] == 2 && f.frets[2] == 0 && f.frets[3] == -1 && f.frets[4] == 0 && f.frets[5] == -1);
+  CHECK(f.hasCost && f.cost == 31);
+  CHECK(parseFingering("RAW -> x 3 2 0 x 0 ", f));
   CHECK(!f.hasCost);
-  CHECK(parseFingering("F#m7 -> 2 4 2 2 2 2  (cost 20)", f));
+  CHECK(parseFingering("F#m7 -> 2 0 2 2 x 0  (cost 20)", f));
   CHECK_STR(f.name, "F#m7");
   const char* bad[] = {"", "ERR unknown chord", "CHORD Bm", "STOPPED", "Bm -> x 2 0 4 0", "Bm -> x 2 0 4 0 2 9",
                        "X -> 0 0 0 0 0 6", "Bm -> x 2 0 4 0 -3", "-> 1 2 3 4 5 5", "Bm -> x 2 0 4 0 y"};
@@ -232,20 +233,20 @@ static void test_fingering_lines_are_read_like_the_pages_parser_reads_them() {
 
 static void test_the_diagram() {
   Fingering f;
-  parseFingering("Bm -> x 2 0 4 0 2  (cost 9)", f);
+  parseFingering("Bm -> x 2 0 x 0 x  (cost 31)", f);
   std::string d = renderDiagram(f);
   CHECK(d.find("E  A  D  G  B  e") != std::string::npos);        // string names, low E first
   CHECK(d.find("x") != std::string::npos);                       // muted low E
   CHECK(d.find("o") != std::string::npos);                       // open strings
   int dots = 0;
   for (char c : d) if (c == '@') dots++;
-  CHECK(dots == 3);                                              // one per pressed coil
+  CHECK(dots == 1);                                              // one per pressed coil
   Fingering g;
-  parseFingering("C -> x 3 2 0 1 0  (cost 9)", g);
+  parseFingering("C -> x 3 2 0 x 0  (cost 18)", g);
   std::string e = renderDiagram(g);
   int dots2 = 0;
   for (char c : e) if (c == '@') dots2++;
-  CHECK(dots2 == 3);
+  CHECK(dots2 == 2);
   Fingering open;
   parseFingering("O -> 0 0 0 0 0 0", open);
   CHECK(renderDiagram(open).find('@') == std::string::npos);

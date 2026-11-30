@@ -1,33 +1,26 @@
 /*
-  AGAP - Fretboard (final design: direct fretting, frets 1-5)
+  AGAP - current ten-solenoid direct-fretting build (frets 1-3)
   Target board: Arduino Mega 2560
 
-  The final printed design (docs/HARDWARE_SPECS.md) fingers the chord directly:
-  five six-socket plates, one per fret 1-5, hold 30 solenoids - one per string
-  per fret. A chord is turned into a fingering on the board (the same search as
-  ChordAI), the matching solenoids press the strings, then the six servo picks
-  of the AutoStrummer sound only the strings that ring.
+  This build uses the ten installed solenoids mapped in AGAP3.0.ino. A chord
+  is solved against those positions, then the six servo picks sound its
+  unmuted strings.
 
-    CHORD Bm   ->  x 2 0 4 0 2  ->  press 3 solenoids  ->  strum 5 strings
+    CHORD C   ->  x 3 2 0 x 0  ->  press 2 solenoids
 
-  Everything marked "placeholder" below is an unmeasured starting value
-  (README_AGAP.md step 5). Nothing here has run on real hardware. Tune with
-  docs/TUNING_GUIDE.md.
+  The D8-D17 map and pick angles come from the local AGAP3.0.ino. Kick and
+  hold PWM settings still need measurement on this driver hardware.
 
   Safety:
-    - Never power a solenoid directly from a pin. Each of the 30 channels needs
+    - Never power a solenoid directly from a pin. Each of the ten channels needs
       its own driver (MOSFET or relay) plus flyback suppression.
     - A fingering presses at most one fret per string, so at most 6 coils are
       on at once. Raw PRESS commands are held to the same limit (MAX_COILS).
     - STOP releases everything, even in the middle of SEQUENCE or CALIB.
     - A channel held longer than CMD_TIMEOUT_MS with no refresh auto-releases.
 
-  Output channels (see agap_fret.h): channel = (fret - 1) * 6 + string, string
-  0 = low E. One plate = six consecutive channels.
-    channels  0- 7  PORTA  D22 D23 D24 D25 D26 D27 D28 D29
-    channels  8-15  PORTC  D37 D36 D35 D34 D33 D32 D31 D30
-    channels 16-23  PORTL  D49 D48 D47 D46 D45 D44 D43 D42
-    channels 24-29  PORTK  A8  A9  A10 A11 A12 A13
+  Output channels: channel n = D(8+n). See agap_fret.h for the sparse
+  string/fret mapping and PORT H/B/J bit masks.
   Servos (AutoStrummer pods, string 6 first): D2 D3 D4 D5 D6 D7
   Panel buttons (to GND): A0 STRUM  A1 NEXT  A2 PREV  A3 STOP
   Serial: USB 115200.
@@ -49,18 +42,19 @@
 
 #define FW_NAME "AGAP-fretboard"
 #define FW_VERSION "0.1"
+#define AGAP_NATIVE_10 1
 
 // ================================ Timing (placeholders) ================================
 uint16_t kickMs = 60;           // full-power pulse that seats a solenoid
 uint8_t holdDuty = 60;          // 0-255 hold power afterwards
-const uint32_t CMD_TIMEOUT_MS = 8000;
+const uint32_t CMD_TIMEOUT_MS = 1000;  // AGAP3.0.ino maximum coil on-time
 const uint8_t STAGGER_MS = 4;   // spread kicks to limit inrush current
-const uint8_t SETTLE_MS = 15;   // wait after the last kick before strumming
+const uint8_t SETTLE_MS = 150;  // AGAP3.0.ino press-to-pluck delay
 const uint8_t STRUM_GAP_MS = 18;
 
 const uint8_t SERVO_PIN[6] = {2, 3, 4, 5, 6, 7};
-uint8_t pickA[6] = {70, 70, 70, 70, 70, 70};
-uint8_t pickB[6] = {110, 110, 110, 110, 110, 110};
+uint8_t pickA[6] = {92, 79, 75, 78, 101, 85};
+uint8_t pickB[6] = {75, 97, 56, 93, 85, 100};
 
 enum { BTN_STRUM, BTN_NEXT, BTN_PREV, BTN_STOP, NUM_CTRL_BTN };
 const uint8_t CTRL_BTN_PIN[NUM_CTRL_BTN] = {A0, A1, A2, A3};
@@ -79,13 +73,21 @@ const uint8_t MAX_PROG = 12;
 Step prog[MAX_PROG];
 uint8_t progLen = 0, progPos = 0;
 
-// ========================= Driver (kick-and-hold PWM, 30 channels) =========================
+// ========================= Driver (kick-and-hold PWM, 10 channels) =========================
 // Timer2 overflow raises every active coil; compare-match A drops the ones that are
 // only holding, so kicking coils get full power and holding coils get holdDuty/256.
-volatile uint8_t onA, onC, onL, onK, kickA, kickC, kickL, kickK;
+volatile uint8_t onH, onB, onJ, kickH, kickB, kickJ;
 
-ISR(TIMER2_OVF_vect) { PORTA = onA; PORTC = onC; PORTL = onL; PORTK = onK; }
-ISR(TIMER2_COMPA_vect) { PORTA = kickA; PORTC = kickC; PORTL = kickL; PORTK = kickK; }
+ISR(TIMER2_OVF_vect) {
+  PORTH = (PORTH & ~agap::DRIVER_H_MASK) | onH;
+  PORTB = (PORTB & ~agap::DRIVER_B_MASK) | onB;
+  PORTJ = (PORTJ & ~agap::DRIVER_J_MASK) | onJ;
+}
+ISR(TIMER2_COMPA_vect) {
+  PORTH = (PORTH & ~agap::DRIVER_H_MASK) | kickH;
+  PORTB = (PORTB & ~agap::DRIVER_B_MASK) | kickB;
+  PORTJ = (PORTJ & ~agap::DRIVER_J_MASK) | kickJ;
+}
 
 agap::ChannelDriver<agap::FRET_CHANNELS> channels(kickMs, CMD_TIMEOUT_MS);
 
@@ -93,14 +95,18 @@ void pushMasks() {
   agap::Mask32 m = channels.computeMask32();
   agap::PortBytes on = agap::splitMask(m.on), kick = agap::splitMask(m.kick);
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    onA = on.a; onC = on.c; onL = on.l; onK = on.k;
-    kickA = kick.a; kickC = kick.c; kickL = kick.l; kickK = kick.k;
+    onH = on.h; onB = on.b; onJ = on.j;
+    kickH = kick.h; kickB = kick.b; kickJ = kick.j;
   }
 }
 
 void driverBegin() {
-  DDRA = 0xFF; DDRC = 0xFF; DDRL = 0xFF; DDRK = 0x3F;
-  PORTA = 0; PORTC = 0; PORTL = 0; PORTK = 0;
+  PORTH &= ~agap::DRIVER_H_MASK;
+  PORTB &= ~agap::DRIVER_B_MASK;
+  PORTJ &= ~agap::DRIVER_J_MASK;
+  DDRH |= agap::DRIVER_H_MASK;
+  DDRB |= agap::DRIVER_B_MASK;
+  DDRJ |= agap::DRIVER_J_MASK;
   TCCR2A = 0;
   TCCR2B = _BV(CS21);  // clk/8 -> 16 MHz / 8 / 256 = 7.8 kHz
   OCR2A = holdDuty;
@@ -133,27 +139,35 @@ void releaseAll() {
   pushMasks();
 }
 
-// Presses exactly the solenoids this fingering needs and lets go of every other
-// one. Returns how many ms until the new ones are seated (0 if none moved).
+void invalidateExpiredVoicing() {
+  if (!curValid) return;
+  for (uint8_t s = 0; s < 6; s++) {
+    if (curFret[s] <= 0) continue;
+    int8_t ch = agap::fretChannel(s, (uint8_t)curFret[s]);
+    if (ch >= 0 && channels.stateOf((uint8_t)ch) == agap::ChanState::OFF) {
+      releaseAll();  // do not leave a partially fingered chord sounding
+      curValid = false;
+      return;
+    }
+  }
+}
+
+// Re-seat every requested coil so each chord starts a fresh one-second window.
+// Returns how many ms until all coils are seated.
 uint16_t applyVoicing(const int8_t fret[6]) {
   uint8_t ch[6];
   uint8_t n = agap::voicingChannels(fret, ch);
-  bool want[agap::FRET_CHANNELS] = {false};
-  for (uint8_t k = 0; k < n; k++) want[ch[k]] = true;
-  for (uint8_t c = 0; c < agap::FRET_CHANNELS; c++)
-    if (!want[c]) channels.release(c);
+  releaseAll();
   uint32_t t = millis();
-  uint8_t kicked = 0;
   for (uint8_t k = 0; k < n; k++) {
-    bool wasOff = channels.stateOf(ch[k]) == agap::ChanState::OFF;
-    // Cannot be refused: at most six channels are wanted and the rest were released.
-    channels.tryPress(ch[k], t + STAGGER_MS * kicked, t, agap::MAX_COILS);
-    if (wasOff) kicked++;
+    channels.tryPress(ch[k], t + STAGGER_MS * k, t, agap::MAX_COILS);
   }
   pushMasks();
   memcpy(curFret, fret, 6);
   curValid = true;
-  return kicked ? (uint16_t)(STAGGER_MS * (kicked - 1) + kickMs + SETTLE_MS) : 0;
+  // Native controller starts its 150 ms settle timer at the press. Wait for
+  // the last staggered kick too if KICK is later tuned above that value.
+  return n ? (uint16_t)(STAGGER_MS * (n - 1) + (kickMs > SETTLE_MS ? kickMs : SETTLE_MS)) : 0;
 }
 
 void playVoicing(const int8_t fret[6], bool down) {
@@ -180,11 +194,14 @@ void printVoicing(Stream& o, const char* name, const int8_t fret[6], int16_t cos
 
 // Fingering for a chord name, limited to the frets that have solenoids.
 bool solve(const char* name, agap::Voicing& v) {
-  return agap::solveChord(name, agap::FRET_COUNT, v);
+  return agap::solveChord(name, agap::FRET_COUNT, v, agap::fretAvailable);
 }
 
 // ========================= Saved tuning (EEPROM) =========================
 agap::Tuning compiledDefaults;
+// Reject EEPROM tuning saved by the former 30-channel firmware. Its checksum
+// format is identical but its pick angles belong to a different machine.
+const uint8_t NATIVE_TUNING_TAG[4] = {'A', 'G', '1', '0'};
 
 agap::Tuning currentTuning() {
   agap::Tuning t;
@@ -207,6 +224,8 @@ void applyTuning(const agap::Tuning& t) {
 }
 
 bool readSavedTuning(agap::Tuning& t) {
+  for (uint8_t i = 0; i < sizeof(NATIVE_TUNING_TAG); i++)
+    if (EEPROM.read(agap::TUNING_BYTES + i) != NATIVE_TUNING_TAG[i]) return false;
   uint8_t buf[agap::TUNING_BYTES];
   for (uint8_t i = 0; i < agap::TUNING_BYTES; i++) buf[i] = EEPROM.read(i);
   return agap::decodeTuning(buf, t);
@@ -216,6 +235,8 @@ bool writeSavedTuning(const agap::Tuning& t) {
   uint8_t buf[agap::TUNING_BYTES];
   agap::encodeTuning(t, buf);
   for (uint8_t i = 0; i < agap::TUNING_BYTES; i++) EEPROM.update(i, buf[i]);
+  for (uint8_t i = 0; i < sizeof(NATIVE_TUNING_TAG); i++)
+    EEPROM.update(agap::TUNING_BYTES + i, NATIVE_TUNING_TAG[i]);
   agap::Tuning check;
   return readSavedTuning(check);
 }
@@ -254,12 +275,12 @@ bool num(const char* tok, long& out) { return agap::parseInt(tok, out); }
 void printHelp(Stream& o) {
   o.println(F("CHORD <name>             solve + press + strum (e.g. CHORD F#m7)"));
   o.println(F("SHOW <name>              print the fingering, move nothing"));
-  o.println(F("RAW <6 frets>            x or 0-5 per string, low E first (e.g. RAW x 3 2 0 1 0)"));
-  o.println(F("PRESS <string 1-6> <fret 1-5>   energise one solenoid (bring-up); RELEASE <string> <fret> | ALL"));
+  o.println(F("RAW <6 frets>            x or 0-3 per string, low E first (e.g. RAW x 3 2 0 x 0)"));
+  o.println(F("PRESS <string 1-6> <available fret 1-3>   energise one solenoid; RELEASE <string> <fret> | ALL"));
   o.println(F("STRUM [D|U]              strum the sounding strings of the current fingering"));
   o.println(F("PROG <c1> <c2> ...  NEXT  PREV     progression (max 12), stepped by panel buttons"));
   o.println(F("SEQUENCE <c1> <c2> ...   play chords one after another at TEMPO"));
-  o.println(F("CALIB <string> <fret> <holdMs 10-7000> <reps 1-100> [gapMs 0-10000]   repeated press test"));
+  o.println(F("CALIB <string> <fret> <holdMs 10-1000> <reps 1-100> [gapMs 0-10000]   repeated press test"));
   o.println(F("PICK <1-6> <A|B> <deg>  PLUCK <1-6>  PICKS      pick-arm tuning (1 = high e)"));
   o.println(F("SAVE | LOAD | DEFAULTS   KICK <ms 10-300>  HOLD <percent 10-100>  TEMPO <bpm 20-200>   (no argument = just report)"));
   o.println(F("FRETS  STATUS  VERSION  PING  STOP"));
@@ -280,7 +301,7 @@ bool checkAbort() {
   return abortRequested;
 }
 
-// Reads 6 fret tokens ("x" or 0-5) from the rest of the line.
+// Reads 6 fret tokens ("x" or 0-3) from the rest of the line.
 bool parseFrets(int8_t out[6]) {
   for (uint8_t s = 0; s < 6; s++) {
     char* tok = strtok(NULL, " \t");
@@ -289,7 +310,7 @@ bool parseFrets(int8_t out[6]) {
     else if (tok[0] >= '0' && tok[0] <= '9' && tok[1] == '\0') out[s] = tok[0] - '0';
     else return false;
   }
-  return agap::voicingFits(out);
+  return !strtok(NULL, " \t") && agap::voicingFits(out);
 }
 
 // 1-based string number as a player says it (1 = high e) -> index (0 = low E), or -1.
@@ -298,7 +319,7 @@ int8_t stringArg(const char* tok) {
   return num(tok, v) ? agap::stringToServoIndex((int)v) : (int8_t)-1;
 }
 
-// Fret 1-5 argument, or -1.
+// Fret 1-3 argument, or -1.
 int8_t fretArg(const char* tok) {
   long v;
   return (num(tok, v) && v >= 1 && v <= agap::FRET_COUNT) ? (int8_t)v : (int8_t)-1;
@@ -321,6 +342,7 @@ void waitBeat(uint32_t startedAt, uint32_t beat) {
   while (strum.active() || millis() - startedAt < beat) {
     updateStrum(millis());
     if (channels.update(millis())) pushMasks();
+    invalidateExpiredVoicing();
     if (checkAbort()) return;
   }
 }
@@ -350,6 +372,8 @@ void handleSequence(char* rest, Stream& out) {
     waitBeat(t0, beat);
     if (abortRequested) { stopAll(); out.println(F("ABORTED (STOP)")); return; }
   }
+  releaseAll();
+  curValid = false;
 }
 
 void stepProgression(int8_t dir) {
@@ -372,7 +396,7 @@ void handleCommand(char* line, Stream& out) {
     out.print(F(FW_NAME " fw " FW_VERSION " built " __DATE__ " " __TIME__));
     out.println();
   } else if (eq(cmd, "FRETS")) {
-    out.println(F("6 strings x 5 frets = 30 channels, at most 6 coils at once"));
+    out.println(F("10 channels on frets 1-3, at most 6 coils at once"));
   } else if (eq(cmd, "SHOW") || eq(cmd, "CHORD")) {
     char* name = strtok(NULL, " \t");
     agap::Voicing v;
@@ -383,7 +407,7 @@ void handleCommand(char* line, Stream& out) {
     if (eq(cmd, "CHORD")) { playVoicing(v.fret, true); strumDown = false; }
   } else if (eq(cmd, "RAW")) {
     int8_t f[6];
-    if (!parseFrets(f)) { out.println(F("ERR RAW needs 6 values, each x or 0-5")); return; }
+    if (!parseFrets(f)) { out.println(F("ERR RAW needs 6 values, each x or 0-3 on installed positions")); return; }
     printVoicing(out, "RAW", f, -1);
     playVoicing(f, true);
     strumDown = false;
@@ -391,8 +415,18 @@ void handleCommand(char* line, Stream& out) {
     int8_t s = stringArg(strtok(NULL, " \t"));
     int8_t fr = fretArg(strtok(NULL, " \t"));
     int8_t ch = (s >= 0 && fr > 0) ? agap::fretChannel((uint8_t)s, (uint8_t)fr) : (int8_t)-1;
-    if (ch < 0) { out.println(F("ERR PRESS <string 1-6> <fret 1-5>")); return; }
+    if (ch < 0) { out.println(F("ERR PRESS <string 1-6> <available fret 1-3>")); return; }
     uint32_t now = millis();
+    strum.stop();
+    curValid = false;
+    // The native controller never energises two frets on one string.
+    for (uint8_t c = 0; c < agap::FRET_CHANNELS; c++)
+      if (c != (uint8_t)ch && agap::channelString(c) == (uint8_t)s) channels.release(c);
+    if (channels.stateOf((uint8_t)ch) != agap::ChanState::OFF) {
+      pushMasks();
+      out.println(F("Already ON; cutoff timer not extended"));
+      return;
+    }
     if (!channels.tryPress((uint8_t)ch, now, now, agap::MAX_COILS)) {
       out.println(F("ERR already 6 coils on - RELEASE one first"));
       return;
@@ -401,11 +435,13 @@ void handleCommand(char* line, Stream& out) {
     out.print(F("PRESSED channel ")); out.println(ch);
   } else if (eq(cmd, "RELEASE")) {
     char* a = strtok(NULL, " \t");
-    if (a && eq(a, "ALL")) { releaseAll(); out.println(F("RELEASED ALL")); return; }
+    if (a && eq(a, "ALL")) { stopAll(); out.println(F("RELEASED ALL")); return; }
     int8_t s = stringArg(a);
     int8_t fr = fretArg(strtok(NULL, " \t"));
     int8_t ch = (s >= 0 && fr > 0) ? agap::fretChannel((uint8_t)s, (uint8_t)fr) : (int8_t)-1;
     if (ch < 0) { out.println(F("ERR RELEASE ALL | RELEASE <string> <fret>")); return; }
+    strum.stop();
+    curValid = false;
     channels.release((uint8_t)ch);
     pushMasks();
     out.print(F("RELEASED channel ")); out.println(ch);
@@ -445,11 +481,14 @@ void handleCommand(char* line, Stream& out) {
     int8_t ch = (s >= 0 && fr > 0) ? agap::fretChannel((uint8_t)s, (uint8_t)fr) : (int8_t)-1;
     // Limits, not clamps: a typo must not quietly become a different, possibly long, test
     // (the old code read 300 repeats as 44 and a negative count as 251). The hold stays
-    // below CMD_TIMEOUT_MS so the safety timeout cannot cut a hold short.
+    // at or below the native one-second cutoff.
     long holdMs = 0, reps = 0, gapMs = 400;
     bool ok = ch >= 0 && num(a, holdMs) && num(b, reps) && (!c || num(c, gapMs));
-    ok = ok && holdMs >= 10 && holdMs <= 7000 && reps >= 1 && reps <= 100 && gapMs >= 0 && gapMs <= 10000;
-    if (!ok) { out.println(F("ERR CALIB <string 1-6> <fret 1-5> <holdMs 10-7000> <reps 1-100> [gapMs 0-10000]")); return; }
+    ok = ok && holdMs >= 10 && holdMs <= 1000 && reps >= 1 && reps <= 100 && gapMs >= 0 && gapMs <= 10000;
+    if (!ok) { out.println(F("ERR CALIB <string 1-6> <available fret 1-3> <holdMs 10-1000> <reps 1-100> [gapMs 0-10000]")); return; }
+    strum.stop();
+    releaseAll();
+    curValid = false;
     out.print(F("CALIB channel ")); out.print(ch); out.print(F(" x")); out.println(reps);
     abortRequested = false;
     for (uint8_t r = 0; r < (uint8_t)reps; r++) {
@@ -605,7 +644,7 @@ void setup() {
   Serial.println(F("AGAP (fretboard) ready - type HELP"));
   Serial.println(F(FW_NAME " fw " FW_VERSION));
   Serial.println(haveSaved ? F("Loaded saved tuning (EEPROM).") : F("No saved tuning - using compiled defaults."));
-  Serial.println(F("Pins and timings are PLACEHOLDERS until measured on the real build."));
+  Serial.println(F("D8-D17 and pick angles from native controller; kick/hold need bench calibration."));
 }
 
 void loop() {
@@ -614,4 +653,5 @@ void loop() {
   pollButtons(now);
   updateStrum(now);
   if (channels.update(now)) pushMasks();
+  invalidateExpiredVoicing();
 }

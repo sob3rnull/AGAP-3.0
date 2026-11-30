@@ -34,7 +34,7 @@ ROOT = ab.HERE.parent
 GPP = shutil.which("g++")
 NODE = shutil.which("node")
 TOKEN = "e" * 24
-SPEED = 1       # simulated ms per real ms. Real time on purpose: the firmware releases any coil held 8 s
+SPEED = 1       # simulated ms per real ms. Real time for the firmware's 1 s coil cutoff
                 # without a refresh, so racing the clock would make coils let go before a test can look.
 
 need_gpp = unittest.skipUnless(GPP, "g++ not found")
@@ -66,12 +66,16 @@ def tearDownModule():
         shutil.rmtree(_exe_dir, ignore_errors=True)
 
 
+NATIVE_CHANNELS = {(1, 3): 0, (5, 3): 1, (2, 3): 2, (3, 2): 3, (5, 2): 4,
+                   (2, 2): 5, (4, 2): 6, (6, 2): 7, (6, 1): 8, (5, 1): 9}
+
+
 def mask_for(fingering):
-    """Channel mask for "x 2 0 4 0 2", worked out here independently of the firmware: channel = (fret-1)*6 + string."""
+    """Expected D8-D17 mask, independently enumerated from AGAP3.0.ino."""
     m = 0
     for s, c in enumerate(fingering.split()):
         if c != "x" and c != "0":
-            m |= 1 << ((int(c) - 1) * 6 + s)
+            m |= 1 << NATIVE_CHANNELS[(6 - s, int(c))]
     return m
 
 
@@ -172,8 +176,8 @@ class TestRealFirmwareThroughTheBridge(unittest.TestCase):
 
     def test_chord_over_http_is_solved_by_the_firmware_and_switches_the_right_coils(self):
         self.assertEqual(self.rig.post({"action": "chord", "target": "Bm"})[0], 200)
-        self.rig.wait_for(lambda ls: "Bm -> x 2 0 4 0 2  (cost 9)" in ls, "the Bm fingering")
-        self.rig.wait_coils(lambda m: m == mask_for("x 2 0 4 0 2"), "exactly the three Bm coils")
+        self.rig.wait_for(lambda ls: "Bm -> x 2 0 x 0 x  (cost 31)" in ls, "the Bm fingering")
+        self.rig.wait_coils(lambda m: m == mask_for("x 2 0 x 0 x"), "the Bm coil")
 
     def test_stop_releases_every_coil(self):
         self.rig.post({"action": "chord", "target": "C"})
@@ -195,14 +199,10 @@ class TestRealFirmwareThroughTheBridge(unittest.TestCase):
         self.rig.settle()
         self.assertEqual(self.rig.coils(), 0)
 
-    def test_press_beyond_six_coils_is_refused_by_the_real_firmware(self):
-        for string, fret in [(1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1), (1, 2)]:
-            self.assertEqual(self.rig.post({"action": "press", "string": string, "fret": fret})[0], 200)
-            time.sleep(0.17)         # the bridge's own rate limit is 0.15 s
-        self.rig.wait_for(lambda ls: any(x.startswith("ERR already 6 coils") for x in ls), "the seventh press to be refused")
-        self.rig.wait_coils(lambda m: bin(m).count("1") == 6, "six coils held")
-        time.sleep(0.3)
-        self.assertEqual(bin(self.rig.coils()).count("1"), 6)       # still six: the seventh was refused, not added
+    def test_unsupported_press_is_refused_before_reaching_firmware(self):
+        status, _ = self.rig.post({"action": "press", "string": 1, "fret": 2})
+        self.assertEqual(status, 400)
+        self.assertEqual(self.rig.coils(), 0)
 
     def test_zz_no_safety_rule_was_broken_by_any_test_above(self):
         st = self.rig.harness("status")
@@ -233,17 +233,17 @@ class TestSequenceLengthMatchesTheFirmware(unittest.TestCase):
 
 @need_gpp
 class TestForgottenCoilLetsGo(unittest.TestCase):
-    def test_a_coil_nobody_refreshes_releases_itself_after_8_seconds(self):
+    def test_a_coil_nobody_refreshes_releases_itself_after_one_second(self):
         """If the phone, the bridge or the USB cable dies while a chord is held, the board must not
         leave a solenoid energised. This is the firmware's own timeout, end to end."""
         rig = Rig()
         try:
             self.assertEqual(rig.post({"action": "press", "string": 3, "fret": 2})[0], 200)
             rig.wait_coils(lambda m: bin(m).count("1") == 1, "the one pressed coil")
-            time.sleep(5)
-            self.assertEqual(bin(rig.coils()).count("1"), 1, "released too early (before the 8 s timeout)")
-            time.sleep(5)
-            self.assertEqual(rig.coils(), 0, "still energised 10 s after the last command")
+            time.sleep(0.3)
+            self.assertEqual(bin(rig.coils()).count("1"), 1, "released too early")
+            time.sleep(0.9)
+            self.assertEqual(rig.coils(), 0, "still energised after the 1 s cutoff")
             self.assertEqual(rig.harness("status")["violations"], "0")
         finally:
             rig.close()
@@ -291,7 +291,7 @@ class TestPageReadsTheRealFirmware(unittest.TestCase):
         for p in parsed:
             if p is None:
                 continue
-            want = chord_ai.solve(p["name"], 5)
+            want = chord_ai.solve(p["name"], 3, available=ab.native_fret_available)
             self.assertEqual(p["frets"], list(want.frets), p["name"])
             self.assertEqual(p["cost"], want.cost, p["name"])
             checked += 1

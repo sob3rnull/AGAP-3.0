@@ -15,7 +15,7 @@ opening a router port. The bridge has no TLS of its own.
 
 ```bash
 pip install pyserial
-python agap_bridge.py --port COM5 --fretboard       # the final 30-solenoid firmware
+python agap_bridge.py --port COM5 --fretboard       # current ten-solenoid firmware
 python agap_bridge.py --port COM5                   # the earlier chord-helper firmware
 python ../agap.py bridge                            # same, port found for you, fretboard by default
 ```
@@ -23,7 +23,7 @@ python ../agap.py bridge                            # same, port found for you, 
 It prints a token. Open `http://localhost:8080`, paste the token, and you get the
 phone page described below.
 
-**Two modes.** `--fretboard` (the final design) accepts chord names such as `F#m7`
+**Two modes.** `--fretboard` (the current build) accepts chord names such as `F#m7`
 and the board solves them. Without it the bridge only accepts the labels in
 `button_map.json` (the earlier chord-helper build).
 
@@ -35,7 +35,7 @@ first (`python ../agap.py bringup`), then turn it on.
 No board yet? `python agap_bridge.py --simulate --fretboard --allow-unconfirmed`
 runs against a stand-in so you can try the page. In fretboard mode the stand-in
 answers `CHORD` / `SHOW` / `SEQUENCE` with a fingering line in the firmware's own
-format (`Bm -> x 2 0 4 0 2  (cost 9)`, solved by ChordAI over frets 0-5), so the
+format (`Bm -> x 2 0 x 0 x  (cost 31)`, solved by ChordAI over installed positions), so the
 page has something real to draw. It does not emulate the firmware's timing or state:
 a sequence's chords all appear at once, not one per beat.
 
@@ -77,7 +77,7 @@ What is on it:
   disables everything except STOP and Release all, and says why. *Busy* disables everything
   except STOP, matching what the bridge would refuse with 409. *Offline* appears after the
   first failed poll and says whether the bridge or the board link is down, plus that the board
-  releases its coils by itself after 8 seconds without a command.
+  releases its coils by itself after 1 second.
 
 How it is built: `index.html` (markup), `ui.css` (themes), `ui_logic.js` (every decision:
 reading the board's reply, what is allowed in each state, chord and progression rules; no
@@ -97,16 +97,16 @@ Options: `--host` (default 127.0.0.1), `--http-port`, `--map`, `--token`
 | Rule | Why |
 |---|---|
 | Token on every API call | Anyone who can send a command moves hardware |
-| Fixed list of actions (chord, press, release, strum, sequence, calib, stop); no raw passthrough | A client can't inject a firmware command. In helper mode only labels read from `button_map.json` are written to the port; in fretboard mode a chord name must match `[A-G][#b]?` plus up to 10 ASCII letters, digits, `+` or `-` (checked with a full match, so a trailing newline cannot slip through), and `press`/`calib` take only a string 1-6 and a fret 1-5 as integers |
+| Fixed list of actions (chord, press, release, strum, sequence, calib, stop); no raw passthrough | A client can't inject a firmware command. In helper mode only labels read from `button_map.json` are written to the port; in fretboard mode a chord name must match `[A-G][#b]?` plus up to 10 ASCII letters, digits, `+` or `-`, and `press`/`calib` take only installed string/fret pairs |
 | STOP always accepted at once, even mid-sequence | Nobody can watch the robot remotely, so cancelling must never be blocked |
 | Other commands refused (409) while a sequence runs; rate-limited (429) | Prevents queueing up presses on a robot you can't see |
 | Buttons not `"confirmed"` in `button_map.json` refused (403) unless `--allow-unconfirmed` | The chord labels are still unverified guesses (README_AGAP.md step 1) |
-| `calib` off unless `--allow-calib`, then capped (hold <= 2 s, reps <= 10, gap >= 0.5 s) | Repeated presses can heat a coil |
+| `calib` off unless `--allow-calib`, then capped (fretboard hold <= 1 s, helper hold <= 2 s, reps <= 10, gap >= 0.5 s) | Repeated presses can heat a coil |
 | Sequence <= 16 chords, 20-200 bpm; body <= 2 KB | Bounds a bad request |
 | Only `/`, `/ui.css`, `/ui_logic.js`, `/app.js` served without a token; strict Content-Security-Policy on every response | No file on the robot's computer is reachable, and the page can't run or load outside code |
 | STOP sent when the bridge exits; 401 replies delayed | Fail safe; slows token guessing |
 
-The firmware's own 8-second auto-release still applies underneath all of
+The fretboard firmware's own 1-second auto-release still applies underneath all of
 this, so a dropped connection mid-chord does not leave a coil on.
 
 ## API

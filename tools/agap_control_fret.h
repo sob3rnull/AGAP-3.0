@@ -4,14 +4,15 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include "../AGAP_Fretboard/agap_fret.h"
 
-// The fretboard (final 30-solenoid design) half of the C++ control tool. Serial-independent, like
+// The current ten-solenoid fretboard half of the C++ control tool. Serial-independent, like
 // agap_control_logic.h: it turns what you typed into the exact lines AGAP_Fretboard.ino expects, with
 // strict argument checking, and reads the board's fingering reply back. Compiles with plain g++ and is
 // unit-tested natively (tools/tests/test_agap_control_fret.cpp).
 //
 // Limits are the firmware's own (AGAP_Fretboard.ino): a sequence is at most 12 chords (MAX_PROG),
-// CALIB takes hold 10-7000 ms, reps 1-100 and gap 0-10000 ms, strings are 1-6 (6 = low E), frets 1-5.
+// CALIB takes hold 10-1000 ms, reps 1-100 and gap 0-10000 ms, strings are 1-6 (6 = low E), installed frets 1-3.
 // Tempo 20-200 matches the remote bridge. Every refusal here is something the firmware would have
 // refused or misread anyway; catching it first gives a clearer message and never sends a half-valid line.
 
@@ -116,7 +117,10 @@ inline bool takeInt(std::vector<std::string>& args, const std::string& name, int
 }
 
 inline bool stringArg(const std::string& s, int& v) { return parseInt(s, 1, 6, v); }
-inline bool fretArg(const std::string& s, int& v) { return parseInt(s, 1, 5, v); }
+inline bool fretArg(const std::string& s, int& v) { return parseInt(s, 1, 3, v); }
+inline bool installed(int stringNumber, int fret) {
+  return agap::fretChannel((uint8_t)(6 - stringNumber), (uint8_t)fret) >= 0;
+}
 
 }  // namespace detail
 
@@ -145,27 +149,29 @@ inline Plan plan(const std::string& commandWord, std::vector<std::string> args) 
 
   if (cmd == "PRESS") {
     int s = 0, f = 0;
-    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f))
-      return fail("press needs a string (1-6, 6 = low E) and a fret (1-5), e.g. press 6 1");
+    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f) || !installed(s, f))
+      return fail("press needs an installed position: string 1-6, fret 1-3, e.g. press 6 1");
     return one("PRESS " + std::to_string(s) + " " + std::to_string(f), 300);
   }
 
   if (cmd == "RELEASE") {
     if (args.size() == 1 && upper(args[0]) == "ALL") return one("RELEASE ALL", 300);
     int s = 0, f = 0;
-    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f))
-      return fail("release needs ALL, or a string (1-6) and a fret (1-5), e.g. release 6 1");
+    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f) || !installed(s, f))
+      return fail("release needs ALL or an installed position: string 1-6, fret 1-3");
     return one("RELEASE " + std::to_string(s) + " " + std::to_string(f), 300);
   }
 
   if (cmd == "RAW") {
-    if (args.size() != 6) return fail("raw needs six values, low E first, each x or a fret 0-5, e.g. raw x 3 2 0 1 0");
+    if (args.size() != 6) return fail("raw needs six values, low E first, each x or an installed fret 0-3");
     std::string line = "RAW";
-    for (const auto& a : args) {
+    for (size_t idx = 0; idx < args.size(); idx++) {
+      const auto& a = args[idx];
       int v = 0;
       if (a == "x" || a == "X") line += " x";
-      else if (parseInt(a, 0, 5, v)) line += " " + std::to_string(v);
-      else return fail("raw values are x or 0-5, not '" + a + "'");
+      else if (parseInt(a, 0, 3, v) && (v == 0 || agap::fretChannel((uint8_t)idx, (uint8_t)v) >= 0))
+        line += " " + std::to_string(v);
+      else return fail("raw uses only installed fret positions, not '" + a + "' on this string");
     }
     return one(line, 400);
   }
@@ -197,12 +203,12 @@ inline Plan plan(const std::string& commandWord, std::vector<std::string> args) 
     int hold = 1000, reps = 5, gap = 800;
     bool f1 = false, f2 = false, f3 = false;
     std::string err;
-    if (!takeInt(args, "--hold-ms", 10, 7000, hold, f1, err)) return fail(err);
+    if (!takeInt(args, "--hold-ms", 10, 1000, hold, f1, err)) return fail(err);
     if (!takeInt(args, "--reps", 1, 100, reps, f2, err)) return fail(err);
     if (!takeInt(args, "--gap-ms", 0, 10000, gap, f3, err)) return fail(err);
     int s = 0, f = 0;
-    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f))
-      return fail("calib needs a string (1-6) and a fret (1-5), e.g. calib 3 2 --hold-ms 800 --reps 3");
+    if (args.size() != 2 || !stringArg(args[0], s) || !fretArg(args[1], f) || !installed(s, f))
+      return fail("calib needs an installed position: string 1-6, fret 1-3");
     Plan p;
     Step st;
     st.line = "CALIB " + std::to_string(s) + " " + std::to_string(f) + " " + std::to_string(hold) + " " +
@@ -232,12 +238,12 @@ inline Firmware detectFirmware(const std::vector<std::string>& lines) {
 
 struct Fingering {
   std::string name;
-  int frets[6] = {0, 0, 0, 0, 0, 0};   // -1 = muted, 0 = open, 1-5 = pressed; index 0 = low E
+  int frets[6] = {0, 0, 0, 0, 0, 0};   // -1 = muted, 0 = open, installed 1-3 = pressed; index 0 = low E
   bool hasCost = false;
   int cost = 0;
 };
 
-// "Bm -> x 2 0 4 0 2  (cost 9)"  (the firmware's printVoicing; RAW lines have no cost)
+// "Bm -> x 2 0 x 0 x  (cost 31)"  (the firmware's printVoicing; RAW lines have no cost)
 inline bool parseFingering(const std::string& line, Fingering& out) {
   size_t arrow = line.find(" -> ");
   if (arrow == std::string::npos || arrow == 0 || line.find(' ') != arrow) return false;
@@ -248,7 +254,7 @@ inline bool parseFingering(const std::string& line, Fingering& out) {
     if (i >= line.size()) return false;
     char c = line[i];
     if (c == 'x') f.frets[k] = -1;
-    else if (c >= '0' && c <= '5') f.frets[k] = c - '0';
+    else if (c >= '0' && c <= '3') f.frets[k] = c - '0';
     else return false;
     i++;
     if (k < 5) { if (i >= line.size() || line[i] != ' ') return false; i++; }
@@ -301,9 +307,9 @@ inline std::string usage() {
       "  chord <name>                solve, press and strum, e.g. chord F#m7  (draws the fingering)\n"
       "  show <name>                 solve and draw the fingering, move nothing\n"
       "  strum [D|U]                 strum down (default) or up\n"
-      "  press <string> <fret>       press one coil: string 1-6 (6 = low E), fret 1-5\n"
+      "  press <string> <fret>       press one installed coil: string 1-6 (6 = low E), fret 1-3\n"
       "  release <string> <fret> | release all\n"
-      "  raw <x|0-5> x6              an explicit fingering, low E first, e.g. raw x 3 2 0 1 0\n"
+      "  raw <x|0-3> x6              an installed fingering, low E first, e.g. raw x 3 2 0 x 0\n"
       "  sequence <chord> ... [--bpm N]      at most 12 chords, 20-200 bpm (default 50)\n"
       "  calib <string> <fret> [--hold-ms N] [--reps N] [--gap-ms N]\n\n"
       "options:\n"

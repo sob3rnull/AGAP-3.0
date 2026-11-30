@@ -22,13 +22,17 @@
 
 #include "../../sim/sim_common.h"
 
-// Channel mask for a fingering like "x 3 2 0 1 0", worked out independently of the firmware's header.
+// Independent physical position-to-channel map from AGAP3.0.ino.
 static uint32_t maskFor(const char* fingering) {
   uint32_t m = 0;
   int s = 0;
+  static const uint8_t strings[10] = {5, 1, 4, 3, 1, 4, 2, 0, 0, 1};
+  static const uint8_t frets[10] = {3, 3, 3, 2, 2, 2, 2, 2, 1, 1};
   for (const char* p = fingering; *p; p++) {
     if (*p == ' ') continue;
-    if (*p != 'x' && *p >= '1' && *p <= '9') m |= 1u << ((*p - '1') * 6 + s);
+    if (*p >= '1' && *p <= '3')
+      for (uint8_t ch = 0; ch < 10; ch++)
+        if (strings[ch] == s && frets[ch] == *p - '0') m |= 1u << ch;
     s++;
   }
   return m;
@@ -40,17 +44,18 @@ static void s_boot() {
   CHECK(has(bootLines, "AGAP (fretboard) ready - type HELP"));
   CHECK(has(bootLines, "AGAP-fretboard fw " FW_VERSION));
   CHECK(has(bootLines, "No saved tuning - using compiled defaults."));
-  CHECK(has(bootLines, "C -> x 3 2 0 1 0  (cost 9)"));  // the default progression C G Am F is solved at power-up
-  CHECK(has(bootLines, "G -> 3 2 0 0 0 3  (cost 3)"));
-  CHECK(has(bootLines, "Am -> 5 0 2 2 1 0  (cost 4)"));
-  CHECK(has(bootLines, "F -> 1 0 3 2 1 1  (cost 5)"));
+  CHECK(has(bootLines, "C -> x 3 2 0 x 0  (cost 18)"));  // the default progression C G Am F is solved at power-up
+  CHECK(has(bootLines, "G -> x 2 0 0 0 3  (cost 23)"));
+  CHECK(has(bootLines, "Am -> 0 3 2 2 x 0  (cost 28)"));
+  CHECK(has(bootLines, "F -> 1 3 x 2 x x  (cost 25)"));
   run(500);
   CHECK(pins().on == 0);
+  const int nativeA[6] = {92, 79, 75, 78, 101, 85};
   for (int pin = 2; pin <= 7; pin++) {
     CHECK_MSG(sim::servoAttached(pin), "servo pin D%d not attached", pin);
-    CHECK_MSG(sim::servoAngle()[pin] == 70, "servo D%d starts at %d", pin, sim::servoAngle()[pin]);
+    CHECK_MSG(sim::servoAngle()[pin] == nativeA[pin - 2], "servo D%d starts at %d", pin, sim::servoAngle()[pin]);
   }
-  CHECK(DDRA == 0xFF && DDRC == 0xFF && DDRL == 0xFF && DDRK == 0x3F);
+  CHECK((DDRH & 0x63) == 0x63 && (DDRB & 0xF0) == 0xF0 && (DDRJ & 0x03) == 0x03);
   end_of_scenario();
 }
 
@@ -61,27 +66,29 @@ static void s_chord_c() {
   send("CHORD C");
   run(30);
   auto out = take();
-  CHECK_MSG(has(out, "C -> x 3 2 0 1 0  (cost 9)"), "%s", joined(out).c_str());
-  uint32_t want = maskFor("x 3 2 0 1 0");  // channels 13, 8, 4
-  CHECK(want == ((1u << 13) | (1u << 8) | (1u << 4)));
+  CHECK_MSG(has(out, "C -> x 3 2 0 x 0  (cost 18)"), "%s", joined(out).c_str());
+  uint32_t want = maskFor("x 3 2 0 x 0");  // channels 1 and 6
+  CHECK(want == ((1u << 1) | (1u << 6)));
   Pins p = pins();
   CHECK_MSG(p.on == want, "on=%08x want=%08x", p.on, want);
-  CHECK_MSG(p.kick == want, "all three coils start with a full-power kick");
+  CHECK_MSG(p.kick == want, "both coils start with a full-power kick");
   run(100);
   p = pins();
   CHECK_MSG(p.on == want, "still held");
   CHECK_MSG(p.kick == 0, "after the kick only the hold remains (kick=%08x)", p.kick);
-  // Strum: the low E is muted so it is skipped; strings 2..6 are plucked low to high, 18 ms apart.
+  // Strum: the low E and B strings are muted.
   run(300);
   std::vector<sim::ServoWrite> plucks;
   for (auto& w : sim::servoWrites()) if (w.at >= t0) plucks.push_back(w);
-  CHECK_MSG(plucks.size() == 5, "expected 5 plucks, got %u", (unsigned)plucks.size());
-  if (plucks.size() == 5) {
-    for (int i = 0; i < 5; i++) CHECK_MSG(plucks[i].pin == 3 + i, "pluck %d on D%d", i, plucks[i].pin);
-    CHECK_MSG(plucks[0].at - t0 >= 60 + 15, "strum began %u ms after the command, before the coils could seat",
+  CHECK_MSG(plucks.size() == 4, "expected 4 plucks, got %u", (unsigned)plucks.size());
+  if (plucks.size() == 4) {
+    const int expectedPins[4] = {3, 4, 5, 7};
+    for (int i = 0; i < 4; i++) CHECK_MSG(plucks[i].pin == expectedPins[i], "pluck %d on D%d", i, plucks[i].pin);
+    CHECK_MSG(plucks[0].at - t0 >= 150 && plucks[0].at - t0 < 180,
+              "strum began %u ms after the command, expected the native 150 ms settle",
               plucks[0].at - t0);
-    for (int i = 1; i < 5; i++) CHECK_MSG(plucks[i].at - plucks[i - 1].at >= 18, "gap %u", plucks[i].at - plucks[i - 1].at);
-    CHECK(plucks[0].angle == 110);  // swung to side B
+    for (int i = 1; i < 4; i++) CHECK_MSG(plucks[i].at - plucks[i - 1].at >= 18, "gap %u", plucks[i].at - plucks[i - 1].at);
+    CHECK(plucks[0].angle == 97);  // D3 swings to its calibrated B side
   }
   end_of_scenario();
 }
@@ -95,9 +102,9 @@ static void s_chord_change() {
   send("CHORD G");
   run(400);
   auto out = take();
-  CHECK(has(out, "G -> 3 2 0 0 0 3  (cost 3)"));
-  uint32_t g = maskFor("3 2 0 0 0 3");
-  CHECK(g == ((1u << 12) | (1u << 7) | (1u << 17)));
+  CHECK(has(out, "G -> x 2 0 0 0 3  (cost 23)"));
+  uint32_t g = maskFor("x 2 0 0 0 3");
+  CHECK(g == ((1u << 0) | (1u << 4)));
   CHECK_MSG(pins().on == g, "after the change only G's coils are on: %08x", pins().on);
   end_of_scenario();
 }
@@ -109,7 +116,7 @@ static void s_show_moves_nothing() {
   send("SHOW Bm");
   run(500);
   auto out = take();
-  CHECK_MSG(has(out, "Bm -> x 2 0 4 0 2  (cost 9)"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "Bm -> x 2 0 x 0 x  (cost 31)"), "%s", joined(out).c_str());
   CHECK(pins().on == 0);
   CHECK(sim::servoWrites().size() == before);
   send("SHOW Zz");
@@ -124,17 +131,17 @@ static void s_show_moves_nothing() {
 static void s_raw() {
   bootAndKeep();
   quiet();
-  send("RAW x 3 2 0 1 0");
+  send("RAW x 3 2 0 x 0");
   run(200);
-  CHECK(has(take(), "RAW -> x 3 2 0 1 0 "));
-  CHECK(pins().on == maskFor("x 3 2 0 1 0"));
+  CHECK(has(take(), "RAW -> x 3 2 0 x 0 "));
+  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
   uint32_t kept = pins().on;
-  const char* bad[] = {"RAW 1 2 3", "RAW x x x x x 9", "RAW x x x x x -1", "RAW a b c d e f", "RAW 10 0 0 0 0 0", "RAW"};
+  const char* bad[] = {"RAW 1 2 3", "RAW x x x x x 9", "RAW x x x x x -1", "RAW a b c d e f", "RAW 10 0 0 0 0 0", "RAW 0 0 0 0 1 0", "RAW"};
   for (const char* b : bad) {
     send(b);
     run(50);
     auto out = take();
-    CHECK_MSG(has(out, "ERR RAW needs 6 values, each x or 0-5"), "%s -> %s", b, joined(out).c_str());
+    CHECK_MSG(has(out, "ERR RAW needs 6 values, each x or 0-3 on installed positions"), "%s -> %s", b, joined(out).c_str());
     CHECK_MSG(pins().on == kept, "a rejected RAW must not move anything (%s)", b);
   }
   send("raw 0 0 0 0 0 0");  // open strings: nothing to press, everything released
@@ -146,8 +153,9 @@ static void s_raw() {
 static void s_press_cap() {
   bootAndKeep();
   quiet();
-  for (int s = 6; s >= 1; s--) {
-    send("PRESS " + std::to_string(s) + " 1");
+  const char* firstSix[] = {"PRESS 6 1", "PRESS 5 1", "PRESS 4 2", "PRESS 3 2", "PRESS 2 2", "PRESS 1 3"};
+  for (const char* cmd : firstSix) {
+    send(cmd);
     run(10);
   }
   auto out = take();
@@ -155,23 +163,24 @@ static void s_press_cap() {
   int pressed = 0;
   for (auto& l : out) if (l.compare(0, 16, "PRESSED channel ") == 0) pressed++;
   CHECK(pressed == 6);
-  send("PRESS 6 2");
+  send("PRESS 5 2");
   run(20);
   out = take();
-  CHECK_MSG(has(out, "ERR already 6 coils on - RELEASE one first"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "PRESSED channel 4"), "%s", joined(out).c_str());
   CHECK(popcount(pins().on) == 6);
+  CHECK((pins().on & (1u << 9)) == 0);  // fret 1 on string 5 was released
   send("RELEASE 6 1");
   run(20);
-  CHECK(has(take(), "RELEASED channel 0"));
+  CHECK(has(take(), "RELEASED channel 8"));
   send("PRESS 6 2");
   run(20);
-  CHECK(has(take(), "PRESSED channel 6"));
+  CHECK(has(take(), "PRESSED channel 7"));
   CHECK(popcount(pins().on) == 6);
-  // Re-pressing a coil that is already on is allowed even at the limit.
+  // Re-pressing a held coil must not extend the one-second cutoff.
   send("PRESS 6 2");
   run(20);
-  CHECK(has(take(), "PRESSED channel 6"));
-  const char* bad[] = {"PRESS 7 1", "PRESS 0 1", "PRESS 6 0", "PRESS 6 6", "PRESS", "PRESS 6", "PRESS x y", "PRESS 6 1 extra junk?"};
+  CHECK(has(take(), "Already ON; cutoff timer not extended"));
+  const char* bad[] = {"PRESS 7 1", "PRESS 0 1", "PRESS 6 0", "PRESS 6 4", "PRESS 1 2", "PRESS", "PRESS 6", "PRESS x y", "PRESS 6 1 extra junk?"};
   uint32_t kept = pins().on;
   for (const char* b : bad) {
     send(b);
@@ -191,23 +200,29 @@ static void s_press_cap() {
 static void s_chord_plus_raw_cap() {
   bootAndKeep();
   quiet();
-  send("CHORD F");  // 1 0 3 2 1 1 -> five coils
+  send("CHORD F");  // 1 3 x 2 x x -> three coils
   run(300);
   take();
-  CHECK(popcount(pins().on) == 5);
-  send("PRESS 6 5");
+  CHECK(popcount(pins().on) == 3);
+  send("PRESS 1 3");
   run(20);
-  CHECK(has(take(), "PRESSED channel 24"));
-  CHECK(popcount(pins().on) == 6);
-  send("PRESS 5 5");
+  CHECK(has(take(), "PRESSED channel 0"));
+  send("PRESS 2 3");
   run(20);
-  CHECK(hasPrefix(take(), "ERR already 6 coils on"));
+  CHECK(has(take(), "PRESSED channel 2"));
+  send("PRESS 4 2");
+  run(20);
+  CHECK(has(take(), "PRESSED channel 6"));
   CHECK(popcount(pins().on) == 6);
+  send("PRESS 2 2");
+  run(20);
+  CHECK(has(take(), "PRESSED channel 5"));
+  CHECK(popcount(pins().on) == 6);
+  CHECK((pins().on & (1u << 2)) == 0);  // old fret on string 2 released
   // A new chord releases everything first, so it always fits.
   send("CHORD C");
   run(300);
-  CHECK_MSG(pins().on == maskFor("x 3 2 0 1 0"), "on=%08x want=%08x states ch4=%d ch8=%d ch13=%d t=%u", pins().on, maskFor("x 3 2 0 1 0"),
-            (int)channels.stateOf(4), (int)channels.stateOf(8), (int)channels.stateOf(13), sim::now());
+  CHECK_MSG(pins().on == maskFor("x 3 2 0 x 0"), "on=%08x want=%08x t=%u", pins().on, maskFor("x 3 2 0 x 0"), sim::now());
   end_of_scenario();
 }
 
@@ -228,7 +243,7 @@ static void s_sequence_timing() {
   for (auto& l : out) if (l.compare(0, 5, "STEP ") == 0) steps.push_back(l);
   CHECK(steps == (std::vector<std::string>{"STEP C", "STEP G", "STEP Am", "STEP F"}));
   CHECK_MSG(done - t0 >= 3900 && done - t0 <= 4600, "4 chords at 60 bpm took %u ms", done - t0);
-  CHECK_MSG(pins().on == maskFor("1 0 3 2 1 1"), "the last chord (F) is left held: on=%08x want=%08x t=%u curValid=%d strum=%d states ch0=%d ch4=%d", pins().on, maskFor("1 0 3 2 1 1"), sim::now() - t0, (int)curValid, (int)strum.active(), (int)channels.stateOf(0), (int)channels.stateOf(4));
+  CHECK_MSG(pins().on == 0 && !curValid, "a completed sequence releases all coils after the one-second native cutoff");
   end_of_scenario();
 }
 
@@ -250,7 +265,7 @@ static void s_sequence_stop_serial() {
   CHECK(!strum.active());
   send("CHORD C");  // and the board is usable afterwards
   run(300);
-  CHECK(pins().on == maskFor("x 3 2 0 1 0"));
+  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
   end_of_scenario();
 }
 
@@ -306,7 +321,7 @@ static void s_calib() {
   run(5);
   uint32_t done = sim::now();
   auto out = take();
-  CHECK_MSG(has(out, "CALIB channel 0 x3"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "CALIB channel 8 x3"), "%s", joined(out).c_str());
   CHECK(has(out, "  rep 1 done") && has(out, "  rep 2 done") && has(out, "  rep 3 done"));
   CHECK_MSG(done - t0 >= 2300 && done - t0 <= 2800, "3 x (500 hold + 300 gap) took %u ms", done - t0);
   CHECK(pins().on == 0);
@@ -360,10 +375,10 @@ static void s_auto_release() {
   send("PRESS 6 1");
   run(100);
   take();
-  CHECK(pins().on == 1u);
-  run(7700);  // 7.8 s since the press
-  CHECK_MSG(pins().on == 1u, "must still be held before the timeout");
-  run(400);  // 8.2 s
+  CHECK(pins().on == (1u << 8));
+  run(700);  // 0.8 s since the press
+  CHECK_MSG(pins().on == (1u << 8), "must still be held before the timeout");
+  run(300);  // 1.1 s
   CHECK_MSG(pins().on == 0, "a coil must let go after CMD_TIMEOUT_MS");
   end_of_scenario();
 }
@@ -376,9 +391,9 @@ static void s_kick_changes_real_pulse() {
   CHECK(has(take(), "KICK ms 150"));
   send("PRESS 6 1");
   run(100);
-  CHECK_MSG(pins().kick == 1u, "100 ms in, a 150 ms kick must still be at full power");
+  CHECK_MSG(pins().kick == (1u << 8), "100 ms in, a 150 ms kick must still be at full power");
   run(80);
-  CHECK_MSG(pins().kick == 0 && pins().on == 1u, "after 150 ms it drops to the hold level");
+  CHECK_MSG(pins().kick == 0 && pins().on == (1u << 8), "after 150 ms it drops to the hold level");
   send("RELEASE ALL");
   run(20);
   take();
@@ -387,7 +402,7 @@ static void s_kick_changes_real_pulse() {
   take();
   send("PRESS 6 1");
   run(50);
-  CHECK_MSG(pins().kick == 0 && pins().on == 1u, "a 20 ms kick is over by 50 ms");
+  CHECK_MSG(pins().kick == 0 && pins().on == (1u << 8), "a 20 ms kick is over by 50 ms");
   end_of_scenario();
 }
 
@@ -479,7 +494,7 @@ static void s_tuning_save_load() {
   // The kick time saved really is the one the coils use after LOAD.
   send("PRESS 6 1");
   run(80);
-  CHECK_MSG(pins().kick == 1u, "after LOAD the 100 ms kick is in force");
+  CHECK_MSG(pins().kick == (1u << 8), "after LOAD the 100 ms kick is in force");
   end_of_scenario();
 }
 
@@ -499,6 +514,17 @@ static void preload_good() {
   uint8_t buf[agap::TUNING_BYTES];
   agap::encodeTuning(t, buf);
   for (int i = 0; i < agap::TUNING_BYTES; i++) sim::eeprom()[i] = buf[i];
+  for (int i = 0; i < 4; i++) sim::eeprom()[agap::TUNING_BYTES + i] = NATIVE_TUNING_TAG[i];
+}
+static void preload_old_profile() {
+  preload_good();
+  for (int i = 0; i < 4; i++) sim::eeprom()[agap::TUNING_BYTES + i] = 0xFF;
+}
+static void s_boot_old_profile() {
+  bootAndKeep();
+  CHECK(has(bootLines, "No saved tuning - using compiled defaults."));
+  CHECK(sim::servoAngle()[2] == 92 && sim::servoAngle()[7] == 85);
+  end_of_scenario();
 }
 static void s_boot_saved() {
   bootAndKeep();
@@ -511,7 +537,7 @@ static void s_boot_saved() {
   CHECK(OCR2A == 100);
   send("PRESS 6 1");
   run(100);
-  CHECK_MSG(pins().kick == 1u, "saved kick of 120 ms is in force from power-up");
+  CHECK_MSG(pins().kick == (1u << 8), "saved kick of 120 ms is in force from power-up");
   end_of_scenario();
 }
 
@@ -535,6 +561,7 @@ static void preload_out_of_range() {
   uint8_t buf[agap::TUNING_BYTES];
   agap::encodeTuning(t, buf);  // valid checksum, but unsafe values
   for (int i = 0; i < agap::TUNING_BYTES; i++) sim::eeprom()[i] = buf[i];
+  for (int i = 0; i < 4; i++) sim::eeprom()[agap::TUNING_BYTES + i] = NATIVE_TUNING_TAG[i];
 }
 static void s_boot_out_of_range() {
   bootAndKeep();
@@ -555,14 +582,14 @@ static void s_line_handling() {
   feedAt(sim::now(), "chord c\r\n");  // lower case and CRLF
   run(20);
   auto out = take();
-  CHECK_MSG(has(out, "C -> x 3 2 0 1 0  (cost 9)"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "C -> x 3 2 0 x 0  (cost 18)"), "%s", joined(out).c_str());
   feedAt(sim::now(), "\n\n\r\n   \n");  // blank lines are ignored
   run(20);
   out = take();
   CHECK_MSG(out.empty() || (out.size() == 1 && hasPrefix(out, "ERR")) , "blank lines produced: %s", joined(out).c_str());
   feedAt(sim::now(), "\tCHORD\t G \n");  // tabs and padding
   run(20);
-  CHECK(hasPrefix(take(), "G -> 3 2 0 0 0 3"));
+  CHECK(hasPrefix(take(), "G -> x 2 0 0 0 3"));
   std::string garbage = "\x01\x02\xff\xfe\x80 hello\x7f\n";
   feedAt(sim::now(), garbage);
   run(20);
@@ -588,7 +615,7 @@ static void s_long_line() {
   // and the next normal line works
   send("PRESS 6 1");
   run(20);
-  CHECK(has(take(), "PRESSED channel 0"));
+  CHECK(has(take(), "PRESSED channel 8"));
   // Many over-long lines in a row do not break anything.
   for (int i = 0; i < 5; i++) send(std::string(500, 'A'));
   send("PING");
@@ -612,10 +639,10 @@ static void s_strum_command() {
   before = sim::servoWrites().size();
   send("STRUM U");
   run(300);
-  CHECK(sim::servoWrites().size() - before == 5);
+  CHECK(sim::servoWrites().size() - before == 4);
   std::vector<int> pinsSeen;
   for (size_t i = before; i < sim::servoWrites().size(); i++) pinsSeen.push_back(sim::servoWrites()[i].pin);
-  CHECK_MSG(pinsSeen == (std::vector<int>{7, 6, 5, 4, 3}), "up strum goes high e to the A string, skipping the muted low E");
+  CHECK_MSG(pinsSeen == (std::vector<int>{7, 5, 4, 3}), "up strum skips muted B and low E strings");
   end_of_scenario();
 }
 
@@ -625,25 +652,25 @@ static void s_progression() {
   send("PROG G C");
   run(20);
   auto out = take();
-  CHECK(has(out, "G -> 3 2 0 0 0 3  (cost 3)") && has(out, "C -> x 3 2 0 1 0  (cost 9)"));
+  CHECK(has(out, "G -> x 2 0 0 0 3  (cost 23)") && has(out, "C -> x 3 2 0 x 0  (cost 18)"));
   send("NEXT");
   run(400);
   out = take();
-  CHECK_MSG(hasPrefix(out, "C -> x 3 2 0 1 0"), "%s", joined(out).c_str());
-  CHECK(pins().on == maskFor("x 3 2 0 1 0"));
+  CHECK_MSG(hasPrefix(out, "C -> x 3 2 0 x 0"), "%s", joined(out).c_str());
+  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
   send("NEXT");
   run(400);
-  CHECK(pins().on == maskFor("3 2 0 0 0 3"));  // wraps to the first
+  CHECK(pins().on == maskFor("x 2 0 0 0 3"));  // wraps to the first
   send("PREV");
   run(400);
-  CHECK(pins().on == maskFor("x 3 2 0 1 0"));
+  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
   // A bad chord leaves the progression as it was.
   send("PROG Em Zz");
   run(20);
   CHECK(hasPrefix(take(), "ERR unknown chord Zz"));
   send("NEXT");
   run(400);
-  CHECK_MSG(pins().on == maskFor("3 2 0 0 0 3"), "the old progression (G C) is still loaded");
+  CHECK_MSG(pins().on == maskFor("x 2 0 0 0 3"), "the old progression (G C) is still loaded");
   // Too many chords is refused rather than silently cut to 12.
   std::string many = "PROG";
   for (int i = 0; i < 15; i++) many += " Am";
@@ -665,8 +692,8 @@ static void s_panel_buttons() {
   sim::pinEvents().push_back({t + 210, A1, HIGH});
   run(500);
   auto out = take();
-  CHECK_MSG(hasPrefix(out, "G -> 3 2 0 0 0 3"), "NEXT plays the second chord of C G Am F: %s", joined(out).c_str());
-  CHECK(pins().on == maskFor("3 2 0 0 0 3"));
+  CHECK_MSG(hasPrefix(out, "G -> x 2 0 0 0 3"), "NEXT plays the second chord of C G Am F: %s", joined(out).c_str());
+  CHECK(pins().on == maskFor("x 2 0 0 0 3"));
   // A bounce shorter than the 25 ms debounce does nothing.
   t = sim::now();
   sim::pinEvents().push_back({t + 10, A1, LOW});
@@ -726,7 +753,7 @@ static void s_misc_commands() {
   auto out = take();
   CHECK(has(out, "PONG"));
   CHECK(hasPrefix(out, "AGAP-fretboard fw " FW_VERSION " built "));
-  CHECK(has(out, "6 strings x 5 frets = 30 channels, at most 6 coils at once"));
+  CHECK(has(out, "10 channels on frets 1-3, at most 6 coils at once"));
   CHECK(has(out, "ERR unknown command, type HELP"));
   CHECK(hasPrefix(out, "CHORD <name>"));
   end_of_scenario();
@@ -763,7 +790,7 @@ static void s_pick_commands() {
   send("PICKS");
   run(10);
   auto o = take();
-  CHECK(o.size() == 6 && o[0] == "string 6  A=10  B=170" && o[3] == "string 3  A=80  B=110");
+  CHECK(o.size() == 6 && o[0] == "string 6  A=10  B=170" && o[3] == "string 3  A=80  B=93");
   end_of_scenario();
 }
 
@@ -894,6 +921,7 @@ static const Scenario kScenarios[] = {
     {"tuning_save_load", s_tuning_save_load, nullptr},
     {"load_without_save", s_load_without_save, nullptr},
     {"boot_saved", s_boot_saved, preload_good},
+    {"boot_old_profile", s_boot_old_profile, preload_old_profile},
     {"boot_corrupt", s_boot_corrupt, preload_corrupt},
     {"boot_out_of_range", s_boot_out_of_range, preload_out_of_range},
     {"line_handling", s_line_handling, nullptr},

@@ -45,6 +45,21 @@ static int popcount(uint32_t v) {
 // compare-match interrupt drops the ones that are only holding.
 static Pins pins() {
   TIMER2_OVF_vect_isr();
+#ifdef AGAP_NATIVE_10
+  uint8_t h_on = PORTH, b_on = PORTB, j_on = PORTJ;
+  auto decode = [](uint8_t h, uint8_t b, uint8_t j) -> uint32_t {
+    return ((uint32_t)((h >> 5) & 1) << 0) |
+           ((uint32_t)((h >> 6) & 1) << 1) |
+           ((uint32_t)((b >> 4) & 0xF) << 2) |
+           ((uint32_t)((j >> 1) & 1) << 6) |
+           ((uint32_t)(j & 1) << 7) |
+           ((uint32_t)((h >> 1) & 1) << 8) |
+           ((uint32_t)(h & 1) << 9);
+  };
+  uint32_t on = decode(h_on, b_on, j_on);
+  TIMER2_COMPA_vect_isr();
+  uint32_t kick = decode(PORTH, PORTB, PORTJ);
+#else
   uint32_t on = (uint32_t)PORTA | ((uint32_t)PORTC << 8) | ((uint32_t)PORTL << 16) | ((uint32_t)PORTK << 24);
   uint8_t k_hi_on = PORTK;
   TIMER2_COMPA_vect_isr();
@@ -56,6 +71,7 @@ static Pins pins() {
     std::printf("  FAIL: PORTK bits 6-7 (unused pins) were driven\n");
     g_fail++;
   }
+#endif
   return {on, kick};
 }
 
@@ -75,7 +91,11 @@ static void invariants() {
   const char* why = nullptr;
   if (coils > g_coilCap) why = "more coils on at once than the limit";
   else if (p.kick & ~p.on) why = "kick mask has a coil that is not on";
+#ifdef AGAP_NATIVE_10
+  else if (p.on >> 10) why = "a channel beyond 9 is driven";
+#else
   else if (p.on >> 30) why = "a channel beyond 29 is driven";
+#endif
   if (why) {
     g_violations++;
     if (g_firstViolation.empty()) g_firstViolation = std::string(why) + " at t=" + std::to_string(sim::now());

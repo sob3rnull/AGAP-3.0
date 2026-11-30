@@ -61,12 +61,12 @@ class FakeBoard:
             if word == "VERSION":
                 self._push("AGAP-fretboard fw 0.1 built test")
             elif word == "FRETS":
-                self._push("6 strings x 5 frets = 20 channels, at most 6 coils at once" if self.mode == "fret20"
-                           else "6 strings x 5 frets = 30 channels, at most 6 coils at once")
+                self._push("20 channels on frets 1-3, at most 6 coils at once" if self.mode == "fret20"
+                           else "10 channels on frets 1-3, at most 6 coils at once")
             else:
                 # fretbadsolver answers like the older three-fret search: a wrong build for this board
                 self._push("Bm -> x 2 0 x 0 2  (cost 18)" if self.mode == "fretbadsolver"
-                           else "Bm -> x 2 0 4 0 2  (cost 9)")
+                           else "Bm -> x 2 0 x 0 x  (cost 31)")
             return
         if word == "VERSION":
             self._push("ERR unknown command, type HELP" if self.mode == "old" else "AGAP-helper-button fw 0.4 built test")
@@ -415,7 +415,7 @@ class TestFretboardConsole(unittest.TestCase):
             self.assertTrue(err, bad)
 
     def test_other_commands_pass_through(self):
-        self.assertEqual(self.t("raw x 3 2 0 1 0"), (["RAW x 3 2 0 1 0"], None))
+        self.assertEqual(self.t("raw x 3 2 0 x 0"), (["RAW x 3 2 0 x 0"], None))
         self.assertEqual(self.t("press 6 1"), (["PRESS 6 1"], None))
         self.assertEqual(self.t("release all"), (["RELEASE ALL"], None))
         self.assertEqual(self.t("stop"), (["STOP"], None))
@@ -449,21 +449,21 @@ class TestFretboardBringup(unittest.TestCase):
         w = board.written
         self.assertLess(w.index("PRESS 6 1"), w.index("RELEASE 6 1"))
         self.assertIn("STOP", w)
-        self.assertTrue(any("D22" in line for line in out))  # channel 0 is D22
+        self.assertTrue(any("D16" in line for line in out))  # low E fret 1 is D16
 
-    def test_all_thirty_channels_when_asked(self):
-        ok, board, _, _ = self.go(["YES", "n", "y", "n", "y"] + ["y"] * 29)
+    def test_all_ten_channels_when_asked(self):
+        ok, board, _, _ = self.go(["YES", "n", "y", "n", "y"] + ["y"] * 9)
         self.assertTrue(ok)
         presses = [w for w in board.written if w.startswith("PRESS")]
-        self.assertEqual(len(presses), 30)
-        self.assertEqual(len(set(presses)), 30)
+        self.assertEqual(len(presses), 10)
+        self.assertEqual(len(set(presses)), 10)
         self.assertEqual(presses[0], "PRESS 6 1")    # plate 1 first, low E first
-        self.assertEqual(presses[6], "PRESS 6 2")    # then plate 2
-        self.assertEqual(presses[-1], "PRESS 1 5")   # high e on plate 5 last
-        self.assertEqual(len([w for w in board.written if w.startswith("RELEASE")]), 30)
+        self.assertEqual(presses[2], "PRESS 6 2")    # then fret 2
+        self.assertEqual(presses[-1], "PRESS 1 3")   # high e on fret 3 last
+        self.assertEqual(len([w for w in board.written if w.startswith("RELEASE")]), 10)
 
     def test_never_more_than_one_coil_is_on_at_a_time_during_bringup(self):
-        ok, board, _, _ = self.go(["YES", "n", "y", "n", "y"] + ["y"] * 29)
+        ok, board, _, _ = self.go(["YES", "n", "y", "n", "y"] + ["y"] * 9)
         on = 0
         for w in board.written:
             if w.startswith("PRESS"):
@@ -480,23 +480,17 @@ class TestFretboardBringup(unittest.TestCase):
 
 class TestFretboardTables(unittest.TestCase):
     def test_channel_numbering_matches_the_firmware_header(self):
-        self.assertEqual(agap.fret_channel(6, 1), 0)    # low E, fret 1
-        self.assertEqual(agap.fret_channel(1, 1), 5)    # high e, fret 1
-        self.assertEqual(agap.fret_channel(6, 2), 6)
-        self.assertEqual(agap.fret_channel(1, 5), 29)
+        self.assertEqual(agap.fret_channel(6, 1), 8)    # low E, fret 1 = D16
+        self.assertEqual(agap.fret_channel(1, 1), -1)   # no high e fret 1
+        self.assertEqual(agap.fret_channel(6, 2), 7)    # D15
+        self.assertEqual(agap.fret_channel(1, 3), 0)    # D8
 
     def test_pins_are_all_distinct_and_match_the_header_table(self):
-        pins = [agap.fret_channel_pin(c) for c in range(30)]
-        self.assertEqual(len(set(pins)), 30)
+        pins = [agap.fret_channel_pin(c) for c in range(10)]
+        self.assertEqual(len(set(pins)), 10)
         header = (ROOT / "AGAP_Fretboard" / "agap_fret.h").read_text(encoding="utf-8")
-        rows = re.findall(r"channels\s+(\d+)-\s*(\d+)\s+PORT[ACLK]\s+bit \d-\d\s+((?:[DA]\d+\s*)+)", header)
-        self.assertEqual(len(rows), 4)
-        from_header = []
-        for lo, hi, names in rows:
-            listed = names.split()
-            self.assertEqual(len(listed), int(hi) - int(lo) + 1)
-            from_header += listed
-        self.assertEqual(from_header, pins)
+        array = re.search(r"CHANNEL_PIN\[FRET_CHANNELS\]\s*=\s*\{([^}]*)\}", header).group(1)
+        self.assertEqual(["D" + n.strip() for n in array.split(",")], pins)
 
     def test_both_copies_of_the_shared_logic_header_are_identical(self):
         a = (ROOT / "AGAP_HelperButton" / "agap_logic.h").read_bytes()
