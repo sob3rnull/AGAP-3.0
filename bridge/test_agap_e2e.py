@@ -67,7 +67,7 @@ def tearDownModule():
 
 
 NATIVE_CHANNELS = {(1, 3): 0, (5, 3): 1, (2, 3): 2, (3, 2): 3, (5, 2): 4,
-                   (2, 2): 5, (4, 2): 6, (6, 2): 7, (6, 1): 8, (5, 1): 9}
+                   (2, 2): 5, (1, 2): 6, (6, 2): 7, (6, 1): 8, (5, 1): 9}
 
 
 def mask_for(fingering):
@@ -176,8 +176,8 @@ class TestRealFirmwareThroughTheBridge(unittest.TestCase):
 
     def test_chord_over_http_is_solved_by_the_firmware_and_switches_the_right_coils(self):
         self.assertEqual(self.rig.post({"action": "chord", "target": "Bm"})[0], 200)
-        self.rig.wait_for(lambda ls: "Bm -> x 2 0 x 0 x  (cost 31)" in ls, "the Bm fingering")
-        self.rig.wait_coils(lambda m: m == mask_for("x 2 0 x 0 x"), "the Bm coil")
+        self.rig.wait_for(lambda ls: "Bm -> x 2 0 x 0 2  (cost 18)" in ls, "the Bm fingering")
+        self.rig.wait_coils(lambda m: m == mask_for("x 2 0 x 0 2"), "the Bm coils")
 
     def test_stop_releases_every_coil(self):
         self.rig.post({"action": "chord", "target": "C"})

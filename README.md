@@ -61,9 +61,9 @@ An Uno would need 2× PCA9685 or shift registers, and it has only one UART, whic
 
 ## Serial commands (USB 115200, Bluetooth/Nextion 9600)
 ```
-SHOW Bm          -> Bm -> x 2 0 x 0 x   (installed-position voicing only)
+SHOW Bm          -> Bm -> x 2 0 x 0 2   (installed-position voicing only)
 CHORD F#m7       press + strum
-RAW x 3 2 0 x 0  explicit installed frets 6th..1st
+RAW x 3 x 0 x 0  explicit installed frets 6th..1st
 PROG C G Am F    load progression
 MODE TEACH | MODE ASSIST, NEXT, PREV, STRUM [D|U], STOP, STATUS
 TEMPO 40, HOLD 30, KICK 40, PLUCK 1-6 (calibration)

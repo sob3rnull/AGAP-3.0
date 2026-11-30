@@ -26,7 +26,7 @@
     { name: "Ballad", chords: ["Am", "F", "C", "G"] }
   ];
 
-  // "Bm -> x 2 0 x 0 x  (cost 31)" -> { name: "Bm", frets: [-1,2,0,-1,0,-1], cost: 31 }
+  // "Bm -> x 2 0 x 0 2  (cost 18)" -> { name: "Bm", frets: [-1,2,0,-1,0,2], cost: 18 }
   function parseFingering(line) {
     if (typeof line !== "string") return null;
     var m = /^(\S+) -> ((?:[x0-9] ){5}[x0-9])(?: +\(cost (-?\d+)\))? *$/.exec(line);

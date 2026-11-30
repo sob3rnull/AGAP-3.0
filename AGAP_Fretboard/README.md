@@ -8,7 +8,7 @@ This firmware replaces the earlier 10-button chord-helper build
 ([`../AGAP_HelperButton`](../AGAP_HelperButton), kept for reference).
 
 ```
-CHORD C  ->  on-board search  ->  x 3 2 0 x 0  ->  press 2 solenoids
+CHORD C  ->  on-board search  ->  x 3 x 0 x 0  ->  press 1 solenoid
 ```
 
 **New to this build? Start with [`USER_MANUAL.md`](USER_MANUAL.md)** (flash, check,
@@ -41,7 +41,7 @@ root for a menu that does the same.
 |---|---|
 | `CHORD <name>` | Solve, press, strum (`CHORD Em`, `CHORD F#m7`) |
 | `SHOW <name>` | Print the fingering only; moves nothing |
-| `RAW <6 frets>` | Press an installed fingering, `x` = muted (`RAW x 3 2 0 x 0`) |
+| `RAW <6 frets>` | Press an installed fingering, `x` = muted (`RAW x 3 x 0 x 0`) |
 | `PRESS <string 1-6> <available fret 1-3>` | Energise one solenoid (bring-up). String 6 = low E |
 | `RELEASE <string> <fret>` / `RELEASE ALL` | Let go |
 | `STRUM [D\|U]` | Strum the sounding strings of the current fingering |
@@ -69,7 +69,7 @@ diode across the coil) and a supply sized for the actual coils and drivers.
 | Plate (fret) | String 6 (low E) | 5 | 4 | 3 | 2 | 1 (high e) |
 |---|---|---|---|---|---|---|
 | 1 | ch 8: D16 | ch 9: D17 | — | — | — | — |
-| 2 | ch 7: D15 | ch 4: D12 | ch 6: D14 | ch 3: D11 | ch 5: D13 | — |
+| 2 | ch 7: D15 | ch 4: D12 | — | ch 3: D11 | ch 5: D13 | ch 6: D14 |
 | 3 | — | ch 1: D9 | — | — | ch 2: D10 | ch 0: D8 |
 
 The PWM writer maps D8–D17 across PORT H/B/J. `python agap.py bringup`

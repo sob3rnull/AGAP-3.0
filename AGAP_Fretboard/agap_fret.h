@@ -12,7 +12,7 @@ constexpr uint8_t FRET_COUNT = 3;
 constexpr uint8_t FRET_CHANNELS = 10;
 constexpr uint8_t MAX_COILS = 6;
 
-constexpr uint8_t CHANNEL_STRING[FRET_CHANNELS] = {5, 1, 4, 3, 1, 4, 2, 0, 0, 1};
+constexpr uint8_t CHANNEL_STRING[FRET_CHANNELS] = {5, 1, 4, 3, 1, 4, 5, 0, 0, 1};
 constexpr uint8_t CHANNEL_FRET[FRET_CHANNELS] = {3, 3, 3, 2, 2, 2, 2, 2, 1, 1};
 constexpr uint8_t CHANNEL_PIN[FRET_CHANNELS] = {8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
 

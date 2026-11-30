@@ -172,7 +172,7 @@ class ProcessLink:
 
 
 NATIVE_POSITIONS = ((1, 3, 8), (5, 3, 9), (2, 3, 10), (3, 2, 11), (5, 2, 12),
-                    (2, 2, 13), (4, 2, 14), (6, 2, 15), (6, 1, 16), (5, 1, 17))
+                    (2, 2, 13), (1, 2, 14), (6, 2, 15), (6, 1, 16), (5, 1, 17))
 NATIVE_FRETS = frozenset((6 - string, fret) for string, fret, _ in NATIVE_POSITIONS)
 
 
@@ -183,7 +183,7 @@ def native_fret_available(string_idx, fret):
 class SimLink:
     """A stand-in for development without a board. It is NOT an emulation of the firmware's
     timing or state. With fretboard=True it answers CHORD / SHOW / SEQUENCE with a fingering line in
-    the firmware's own format ('Bm -> x 2 0 x 0 x  (cost 31)'), solved by ChordAI over installed frets,
+    the firmware's own format ('Bm -> x 2 0 x 0 2  (cost 18)'), solved by ChordAI over installed frets,
     so the phone page has something real to draw. Otherwise it just echoes."""
 
     def __init__(self, fretboard=False):

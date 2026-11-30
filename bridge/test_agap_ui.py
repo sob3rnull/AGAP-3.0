@@ -78,10 +78,10 @@ class TestSimulatorFingerings(unittest.TestCase):
         return link.read_line()
 
     def test_chord_reply_has_the_firmware_format(self):
-        self.assertEqual(self.reply("CHORD Bm"), "Bm -> x 2 0 x 0 x  (cost 31)")
+        self.assertEqual(self.reply("CHORD Bm"), "Bm -> x 2 0 x 0 2  (cost 18)")
 
     def test_show_replies_the_same_way(self):
-        self.assertEqual(self.reply("SHOW Bm"), "Bm -> x 2 0 x 0 x  (cost 31)")
+        self.assertEqual(self.reply("SHOW Bm"), "Bm -> x 2 0 x 0 2  (cost 18)")
 
     def test_unknown_chord_is_an_error_line(self):
         self.assertEqual(self.reply("CHORD Zz"), "ERR unknown chord")
@@ -360,10 +360,10 @@ class TestWholeFlow(unittest.TestCase):
         self.assertEqual(post(self.base, {"action": "chord", "target": "Bm"})[0], 200)
         entries = self.log_after(lambda e: any(" -> " in x["line"] for x in e))
         f = node("console.log(JSON.stringify(U.latestFingering(d)))", entries)
-        self.assertEqual(f["frets"], [-1, 2, 0, -1, 0, -1])
+        self.assertEqual(f["frets"], [-1, 2, 0, -1, 0, 2])
         m = node("console.log(JSON.stringify(U.fretboardModel(d)))", f["frets"])
-        self.assertEqual(m["pressed"], 1)
-        self.assertEqual(m["sounding"], 3)
+        self.assertEqual(m["pressed"], 2)
+        self.assertEqual(m["sounding"], 4)
 
     def test_state_in_the_page_follows_the_real_status(self):
         _, _, body = get(self.base + "/api/status", TOKEN)

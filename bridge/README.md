@@ -55,7 +55,7 @@ first (`python ../agap.py bringup`), then turn it on.
 No board yet? `python agap_bridge.py --simulate --fretboard --allow-unconfirmed`
 runs against a stand-in so you can try the page. In fretboard mode the stand-in
 answers `CHORD` / `SHOW` / `SEQUENCE` with a fingering line in the firmware's own
-format (`Bm -> x 2 0 x 0 x  (cost 31)`, solved by ChordAI over installed positions), so the
+format (`Bm -> x 2 0 x 0 2  (cost 18)`, solved by ChordAI over installed positions), so the
 page has something real to draw. It does not emulate the firmware's timing or state:
 a sequence's chords all appear at once, not one per beat.
 

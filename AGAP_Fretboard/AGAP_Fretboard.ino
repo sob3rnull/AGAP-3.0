@@ -6,7 +6,7 @@
   is solved against those positions, then the six servo picks sound its
   unmuted strings.
 
-    CHORD C   ->  x 3 2 0 x 0  ->  press 2 solenoids
+    CHORD C   ->  x 3 x 0 x 0  ->  press 1 solenoid
 
   The D8-D17 map and pick angles come from the local AGAP3.0.ino. Kick and
   hold PWM settings still need measurement on this driver hardware.
@@ -275,7 +275,7 @@ bool num(const char* tok, long& out) { return agap::parseInt(tok, out); }
 void printHelp(Stream& o) {
   o.println(F("CHORD <name>             solve + press + strum (e.g. CHORD F#m7)"));
   o.println(F("SHOW <name>              print the fingering, move nothing"));
-  o.println(F("RAW <6 frets>            x or 0-3 per string, low E first (e.g. RAW x 3 2 0 x 0)"));
+  o.println(F("RAW <6 frets>            x or 0-3 per string, low E first (e.g. RAW x 3 x 0 x 0)"));
   o.println(F("PRESS <string 1-6> <available fret 1-3>   energise one solenoid; RELEASE <string> <fret> | ALL"));
   o.println(F("STRUM [D|U]              strum the sounding strings of the current fingering"));
   o.println(F("PROG <c1> <c2> ...  NEXT  PREV     progression (max 12), stepped by panel buttons"));

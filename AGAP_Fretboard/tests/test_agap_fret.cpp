@@ -54,10 +54,10 @@ static void test_channels_match_native_wiring() {
 
 static void test_only_installed_positions_have_channels() {
   CHECK_EQ(fretChannel(5, 3), 0);  // high e, fret 3, D8
-  CHECK_EQ(fretChannel(2, 2), 6);  // D string, fret 2, D14
+  CHECK_EQ(fretChannel(5, 2), 6);  // high e, fret 2, D14
   CHECK_EQ(fretChannel(0, 1), 8);  // low E, fret 1, D16
   CHECK_EQ(fretChannel(1, 1), 9);  // A string, fret 1, D17
-  CHECK_EQ(fretChannel(5, 2), -1); // high e has no fret-2 actuator
+  CHECK_EQ(fretChannel(2, 2), -1); // D string has no fret-2 actuator
   CHECK_EQ(fretChannel(3, 1), -1); // G string has no fret-1 actuator
 }
 
@@ -68,7 +68,7 @@ static void test_no_solenoid_for_open_or_out_of_range() {
 }
 
 static void test_voicing_checks() {
-  const int8_t ok[6] = {-1, 3, 2, 0, -1, 0};
+  const int8_t ok[6] = {-1, 3, -1, 0, -1, 0};
   const int8_t high[6] = {0, 0, 0, 0, 0, 4};
   const int8_t low[6] = {-2, 0, 0, 0, 0, 0};
   const int8_t missing[6] = {0, 0, 0, 0, 1, 0};
@@ -79,13 +79,12 @@ static void test_voicing_checks() {
 }
 
 static void test_c_chord_channels_and_strum_mask() {
-  const int8_t c[6] = {-1, 3, 2, 0, -1, 0};  // x 3 2 0 x 0
+  const int8_t c[6] = {-1, 3, -1, 0, -1, 0};  // x 3 x 0 x 0
   uint8_t ch[6];
   uint8_t n = voicingChannels(c, ch);
-  CHECK_EQ(n, 2);
+  CHECK_EQ(n, 1);
   CHECK_EQ(ch[0], 1);   // A string, fret 3, D9
-  CHECK_EQ(ch[1], 6);   // D string, fret 2, D14
-  CHECK_EQ(soundingMask(c), 0x2E);  // low E and B muted
+  CHECK_EQ(soundingMask(c), 0x2A);  // low E, D, and B muted
 }
 
 static void test_open_chord_needs_no_solenoids() {
@@ -161,14 +160,13 @@ static void test_changing_chord_releases_the_old_coils_first() {
 }
 
 static void test_muted_strings_are_not_plucked() {
-  const int8_t c[6] = {-1, 3, 2, 0, -1, 0};
+  const int8_t c[6] = {-1, 3, -1, 0, -1, 0};
   Strummer s;
   s.start(true, 0, 10, soundingMask(c));
   CHECK_EQ(s.update(0), 1);  // string 0 (low E) is muted and skipped
-  CHECK_EQ(s.update(10), 2);
-  CHECK_EQ(s.update(20), 3);
-  CHECK_EQ(s.update(30), 5);
-  CHECK_EQ(s.update(40), -1);
+  CHECK_EQ(s.update(10), 3);
+  CHECK_EQ(s.update(20), 5);
+  CHECK_EQ(s.update(30), -1);
 }
 
 int main() {

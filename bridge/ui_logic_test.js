@@ -12,13 +12,13 @@ function test(name, fn) {
 
 // ---- reading the board's fingering line -------------------------------------------------
 test("parses the line the firmware prints for CHORD / SHOW", () => {
-  assert.deepStrictEqual(U.parseFingering("Bm -> x 2 0 x 0 x  (cost 31)"),
-    { name: "Bm", frets: [-1, 2, 0, -1, 0, -1], cost: 31 });
+  assert.deepStrictEqual(U.parseFingering("Bm -> x 2 0 x 0 2  (cost 18)"),
+    { name: "Bm", frets: [-1, 2, 0, -1, 0, 2], cost: 18 });
 });
 test("parses a RAW line, which has no cost", () => {
-  const f = U.parseFingering("RAW -> x 3 2 0 x 0 ");
+  const f = U.parseFingering("RAW -> x 3 x 0 x 0 ");
   assert.strictEqual(f.name, "RAW"); assert.strictEqual(f.cost, null);
-  assert.deepStrictEqual(f.frets, [-1, 3, 2, 0, -1, 0]);
+  assert.deepStrictEqual(f.frets, [-1, 3, -1, 0, -1, 0]);
 });
 test("parses sharps and extensions in the name", () => {
   assert.strictEqual(U.parseFingering("F#m7 -> 2 0 2 2 x 0  (cost 20)").name, "F#m7");
@@ -90,7 +90,7 @@ test("the default progression the firmware prints at power-up is not shown as no
   assert.strictEqual(U.latestFingering(BOOT), null);
 });
 test("a chord played after power-up is shown", () => {
-  assert.strictEqual(U.latestFingering(BOOT.concat([{ line: "Bm -> x 2 0 x 0 x  (cost 31)" }])).name, "Bm");
+  assert.strictEqual(U.latestFingering(BOOT.concat([{ line: "Bm -> x 2 0 x 0 2  (cost 18)" }])).name, "Bm");
 });
 test("a board that resets mid-session clears the old chord", () => {
   const log = BOOT.concat([{ line: "Bm -> x 2 0 4 0 2  (cost 9)" }], BOOT);

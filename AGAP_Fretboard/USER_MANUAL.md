@@ -37,7 +37,7 @@ python agap.py flash          # or open AGAP_Fretboard.ino in the Arduino IDE
 ```
 
 Board: *Arduino Mega or Mega 2560*. Then `python agap.py doctor`. It should report
-the AGAP fretboard firmware, **10 channels**, and `x 2 0 x 0 x` for Bm.
+the AGAP fretboard firmware, **10 channels**, and `x 2 0 x 0 2` for Bm.
 The doctor never moves anything.
 
 ## Step 4 — wire the drivers (power off)

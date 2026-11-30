@@ -243,7 +243,7 @@ struct Fingering {
   int cost = 0;
 };
 
-// "Bm -> x 2 0 x 0 x  (cost 31)"  (the firmware's printVoicing; RAW lines have no cost)
+// "Bm -> x 2 0 x 0 2  (cost 18)"  (the firmware's printVoicing; RAW lines have no cost)
 inline bool parseFingering(const std::string& line, Fingering& out) {
   size_t arrow = line.find(" -> ");
   if (arrow == std::string::npos || arrow == 0 || line.find(' ') != arrow) return false;
@@ -309,7 +309,7 @@ inline std::string usage() {
       "  strum [D|U]                 strum down (default) or up\n"
       "  press <string> <fret>       press one installed coil: string 1-6 (6 = low E), fret 1-3\n"
       "  release <string> <fret> | release all\n"
-      "  raw <x|0-3> x6              an installed fingering, low E first, e.g. raw x 3 2 0 x 0\n"
+      "  raw <x|0-3> x6              an installed fingering, low E first, e.g. raw x 3 x 0 x 0\n"
       "  sequence <chord> ... [--bpm N]      at most 12 chords, 20-200 bpm (default 50)\n"
       "  calib <string> <fret> [--hold-ms N] [--reps N] [--gap-ms N]\n\n"
       "options:\n"

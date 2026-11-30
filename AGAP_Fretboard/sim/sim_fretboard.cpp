@@ -26,7 +26,7 @@
 static uint32_t maskFor(const char* fingering) {
   uint32_t m = 0;
   int s = 0;
-  static const uint8_t strings[10] = {5, 1, 4, 3, 1, 4, 2, 0, 0, 1};
+  static const uint8_t strings[10] = {5, 1, 4, 3, 1, 4, 5, 0, 0, 1};
   static const uint8_t frets[10] = {3, 3, 3, 2, 2, 2, 2, 2, 1, 1};
   for (const char* p = fingering; *p; p++) {
     if (*p == ' ') continue;
@@ -44,9 +44,9 @@ static void s_boot() {
   CHECK(has(bootLines, "AGAP (fretboard) ready - type HELP"));
   CHECK(has(bootLines, "AGAP-fretboard fw " FW_VERSION));
   CHECK(has(bootLines, "No saved tuning - using compiled defaults."));
-  CHECK(has(bootLines, "C -> x 3 2 0 x 0  (cost 18)"));  // the default progression C G Am F is solved at power-up
+  CHECK(has(bootLines, "C -> x 3 x 0 x 0  (cost 27)"));  // the default progression C G Am F is solved at power-up
   CHECK(has(bootLines, "G -> x 2 0 0 0 3  (cost 23)"));
-  CHECK(has(bootLines, "Am -> 0 3 2 2 x 0  (cost 28)"));
+  CHECK(has(bootLines, "Am -> 0 3 x 2 x 0  (cost 37)"));
   CHECK(has(bootLines, "F -> 1 3 x 2 x x  (cost 25)"));
   run(500);
   CHECK(pins().on == 0);
@@ -66,28 +66,28 @@ static void s_chord_c() {
   send("CHORD C");
   run(30);
   auto out = take();
-  CHECK_MSG(has(out, "C -> x 3 2 0 x 0  (cost 18)"), "%s", joined(out).c_str());
-  uint32_t want = maskFor("x 3 2 0 x 0");  // channels 1 and 6
-  CHECK(want == ((1u << 1) | (1u << 6)));
+  CHECK_MSG(has(out, "C -> x 3 x 0 x 0  (cost 27)"), "%s", joined(out).c_str());
+  uint32_t want = maskFor("x 3 x 0 x 0");  // channel 1
+  CHECK(want == (1u << 1));
   Pins p = pins();
   CHECK_MSG(p.on == want, "on=%08x want=%08x", p.on, want);
-  CHECK_MSG(p.kick == want, "both coils start with a full-power kick");
+  CHECK_MSG(p.kick == want, "the coil starts with a full-power kick");
   run(100);
   p = pins();
   CHECK_MSG(p.on == want, "still held");
   CHECK_MSG(p.kick == 0, "after the kick only the hold remains (kick=%08x)", p.kick);
-  // Strum: the low E and B strings are muted.
+  // Strum: the low E, D, and B strings are muted.
   run(300);
   std::vector<sim::ServoWrite> plucks;
   for (auto& w : sim::servoWrites()) if (w.at >= t0) plucks.push_back(w);
-  CHECK_MSG(plucks.size() == 4, "expected 4 plucks, got %u", (unsigned)plucks.size());
-  if (plucks.size() == 4) {
-    const int expectedPins[4] = {3, 4, 5, 7};
-    for (int i = 0; i < 4; i++) CHECK_MSG(plucks[i].pin == expectedPins[i], "pluck %d on D%d", i, plucks[i].pin);
+  CHECK_MSG(plucks.size() == 3, "expected 3 plucks, got %u", (unsigned)plucks.size());
+  if (plucks.size() == 3) {
+    const int expectedPins[3] = {3, 5, 7};
+    for (int i = 0; i < 3; i++) CHECK_MSG(plucks[i].pin == expectedPins[i], "pluck %d on D%d", i, plucks[i].pin);
     CHECK_MSG(plucks[0].at - t0 >= 150 && plucks[0].at - t0 < 180,
               "strum began %u ms after the command, expected the native 150 ms settle",
               plucks[0].at - t0);
-    for (int i = 1; i < 4; i++) CHECK_MSG(plucks[i].at - plucks[i - 1].at >= 18, "gap %u", plucks[i].at - plucks[i - 1].at);
+    for (int i = 1; i < 3; i++) CHECK_MSG(plucks[i].at - plucks[i - 1].at >= 18, "gap %u", plucks[i].at - plucks[i - 1].at);
     CHECK(plucks[0].angle == 97);  // D3 swings to its calibrated B side
   }
   end_of_scenario();
@@ -116,7 +116,7 @@ static void s_show_moves_nothing() {
   send("SHOW Bm");
   run(500);
   auto out = take();
-  CHECK_MSG(has(out, "Bm -> x 2 0 x 0 x  (cost 31)"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "Bm -> x 2 0 x 0 2  (cost 18)"), "%s", joined(out).c_str());
   CHECK(pins().on == 0);
   CHECK(sim::servoWrites().size() == before);
   send("SHOW Zz");
@@ -131,10 +131,10 @@ static void s_show_moves_nothing() {
 static void s_raw() {
   bootAndKeep();
   quiet();
-  send("RAW x 3 2 0 x 0");
+  send("RAW x 3 x 0 x 0");
   run(200);
-  CHECK(has(take(), "RAW -> x 3 2 0 x 0 "));
-  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
+  CHECK(has(take(), "RAW -> x 3 x 0 x 0 "));
+  CHECK(pins().on == maskFor("x 3 x 0 x 0"));
   uint32_t kept = pins().on;
   const char* bad[] = {"RAW 1 2 3", "RAW x x x x x 9", "RAW x x x x x -1", "RAW a b c d e f", "RAW 10 0 0 0 0 0", "RAW 0 0 0 0 1 0", "RAW"};
   for (const char* b : bad) {
@@ -222,7 +222,7 @@ static void s_chord_plus_raw_cap() {
   // A new chord releases everything first, so it always fits.
   send("CHORD C");
   run(300);
-  CHECK_MSG(pins().on == maskFor("x 3 2 0 x 0"), "on=%08x want=%08x t=%u", pins().on, maskFor("x 3 2 0 x 0"), sim::now());
+  CHECK_MSG(pins().on == maskFor("x 3 x 0 x 0"), "on=%08x want=%08x t=%u", pins().on, maskFor("x 3 x 0 x 0"), sim::now());
   end_of_scenario();
 }
 
@@ -265,7 +265,7 @@ static void s_sequence_stop_serial() {
   CHECK(!strum.active());
   send("CHORD C");  // and the board is usable afterwards
   run(300);
-  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
+  CHECK(pins().on == maskFor("x 3 x 0 x 0"));
   end_of_scenario();
 }
 
@@ -582,7 +582,7 @@ static void s_line_handling() {
   feedAt(sim::now(), "chord c\r\n");  // lower case and CRLF
   run(20);
   auto out = take();
-  CHECK_MSG(has(out, "C -> x 3 2 0 x 0  (cost 18)"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "C -> x 3 x 0 x 0  (cost 27)"), "%s", joined(out).c_str());
   feedAt(sim::now(), "\n\n\r\n   \n");  // blank lines are ignored
   run(20);
   out = take();
@@ -639,10 +639,10 @@ static void s_strum_command() {
   before = sim::servoWrites().size();
   send("STRUM U");
   run(300);
-  CHECK(sim::servoWrites().size() - before == 4);
+  CHECK(sim::servoWrites().size() - before == 3);
   std::vector<int> pinsSeen;
   for (size_t i = before; i < sim::servoWrites().size(); i++) pinsSeen.push_back(sim::servoWrites()[i].pin);
-  CHECK_MSG(pinsSeen == (std::vector<int>{7, 5, 4, 3}), "up strum skips muted B and low E strings");
+  CHECK_MSG(pinsSeen == (std::vector<int>{7, 5, 3}), "up strum skips muted B, D, and low E strings");
   end_of_scenario();
 }
 
@@ -652,18 +652,18 @@ static void s_progression() {
   send("PROG G C");
   run(20);
   auto out = take();
-  CHECK(has(out, "G -> x 2 0 0 0 3  (cost 23)") && has(out, "C -> x 3 2 0 x 0  (cost 18)"));
+  CHECK(has(out, "G -> x 2 0 0 0 3  (cost 23)") && has(out, "C -> x 3 x 0 x 0  (cost 27)"));
   send("NEXT");
   run(400);
   out = take();
-  CHECK_MSG(hasPrefix(out, "C -> x 3 2 0 x 0"), "%s", joined(out).c_str());
-  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
+  CHECK_MSG(hasPrefix(out, "C -> x 3 x 0 x 0"), "%s", joined(out).c_str());
+  CHECK(pins().on == maskFor("x 3 x 0 x 0"));
   send("NEXT");
   run(400);
   CHECK(pins().on == maskFor("x 2 0 0 0 3"));  // wraps to the first
   send("PREV");
   run(400);
-  CHECK(pins().on == maskFor("x 3 2 0 x 0"));
+  CHECK(pins().on == maskFor("x 3 x 0 x 0"));
   // A bad chord leaves the progression as it was.
   send("PROG Em Zz");
   run(20);

@@ -124,8 +124,8 @@ static void test_press_and_release_take_a_string_and_a_fret() {
 }
 
 static void test_raw_takes_exactly_six_values() {
-  CHECK_STR(plan("raw", V({"x", "3", "2", "0", "x", "0"})).steps[0].line, "RAW x 3 2 0 x 0");
-  CHECK_STR(plan("raw", V({"X", "3", "2", "0", "x", "0"})).steps[0].line, "RAW x 3 2 0 x 0");
+  CHECK_STR(plan("raw", V({"x", "3", "x", "0", "x", "0"})).steps[0].line, "RAW x 3 x 0 x 0");
+  CHECK_STR(plan("raw", V({"X", "3", "x", "0", "x", "0"})).steps[0].line, "RAW x 3 x 0 x 0");
   CHECK(!plan("raw", V({"x", "3", "2", "0", "1"})).ok());
   CHECK(!plan("raw", V({"x", "3", "2", "0", "x", "0", "0"})).ok());
   CHECK(!plan("raw", V({"x", "3", "2", "0", "1", "0"})).ok());
@@ -218,11 +218,11 @@ static void test_detect_which_firmware_is_on_the_board() {
 
 static void test_fingering_lines_are_read_like_the_pages_parser_reads_them() {
   Fingering f;
-  CHECK(parseFingering("Bm -> x 2 0 x 0 x  (cost 31)", f));
+  CHECK(parseFingering("Bm -> x 2 0 x 0 2  (cost 18)", f));
   CHECK_STR(f.name, "Bm");
-  CHECK(f.frets[0] == -1 && f.frets[1] == 2 && f.frets[2] == 0 && f.frets[3] == -1 && f.frets[4] == 0 && f.frets[5] == -1);
-  CHECK(f.hasCost && f.cost == 31);
-  CHECK(parseFingering("RAW -> x 3 2 0 x 0 ", f));
+  CHECK(f.frets[0] == -1 && f.frets[1] == 2 && f.frets[2] == 0 && f.frets[3] == -1 && f.frets[4] == 0 && f.frets[5] == 2);
+  CHECK(f.hasCost && f.cost == 18);
+  CHECK(parseFingering("RAW -> x 3 x 0 x 0 ", f));
   CHECK(!f.hasCost);
   CHECK(parseFingering("F#m7 -> 2 0 2 2 x 0  (cost 20)", f));
   CHECK_STR(f.name, "F#m7");
@@ -233,20 +233,20 @@ static void test_fingering_lines_are_read_like_the_pages_parser_reads_them() {
 
 static void test_the_diagram() {
   Fingering f;
-  parseFingering("Bm -> x 2 0 x 0 x  (cost 31)", f);
+  parseFingering("Bm -> x 2 0 x 0 2  (cost 18)", f);
   std::string d = renderDiagram(f);
   CHECK(d.find("E  A  D  G  B  e") != std::string::npos);        // string names, low E first
   CHECK(d.find("x") != std::string::npos);                       // muted low E
   CHECK(d.find("o") != std::string::npos);                       // open strings
   int dots = 0;
   for (char c : d) if (c == '@') dots++;
-  CHECK(dots == 1);                                              // one per pressed coil
+  CHECK(dots == 2);                                              // one per pressed coil
   Fingering g;
-  parseFingering("C -> x 3 2 0 x 0  (cost 18)", g);
+  parseFingering("C -> x 3 x 0 x 0  (cost 27)", g);
   std::string e = renderDiagram(g);
   int dots2 = 0;
   for (char c : e) if (c == '@') dots2++;
-  CHECK(dots2 == 2);
+  CHECK(dots2 == 1);
   Fingering open;
   parseFingering("O -> 0 0 0 0 0 0", open);
   CHECK(renderDiagram(open).find('@') == std::string::npos);
