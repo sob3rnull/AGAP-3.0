@@ -75,7 +75,7 @@ static void s_chord_c() {
   run(100);
   p = pins();
   CHECK_MSG(p.on == want, "still held");
-  CHECK_MSG(p.kick == 0, "after the kick only the hold remains (kick=%08x)", p.kick);
+  CHECK_MSG(p.kick == want, "HOLD 100 keeps full drive after the kick (kick=%08x)", p.kick);
   // Strum: the low E, D, and B strings are muted.
   run(300);
   std::vector<sim::ServoWrite> plucks;
@@ -386,6 +386,9 @@ static void s_auto_release() {
 static void s_kick_changes_real_pulse() {
   bootAndKeep();
   quiet();
+  send("HOLD 50");  // choose reduced hold to observe the kick-to-hold transition
+  run(10);
+  take();
   send("KICK 150");
   run(10);
   CHECK(has(take(), "KICK ms 150"));
@@ -435,7 +438,7 @@ static void s_numeric_arguments() {
   send("HOLD");
   run(10);
   auto o = take();
-  CHECK_MSG(hasPrefix(o, "HOLD duty 60"), "HOLD alone must report the current duty, not reset it: %s", joined(o).c_str());
+  CHECK_MSG(hasPrefix(o, "HOLD duty 255"), "HOLD alone must report the current duty, not reset it: %s", joined(o).c_str());
   send("HOLD 50");
   run(10);
   CHECK(has(take(), "HOLD duty 127"));
@@ -487,7 +490,7 @@ static void s_tuning_save_load() {
   send("STATUS");
   run(10);
   out = take();
-  CHECK_MSG(has(out, "bpm=50 kick=60 holdDuty=60 (23%)"), "%s", joined(out).c_str());
+  CHECK_MSG(has(out, "bpm=50 kick=60 holdDuty=255 (100%)"), "%s", joined(out).c_str());
   send("LOAD");  // DEFAULTS did not touch what is saved
   run(10);
   CHECK(has(take(), "LOADED saved tuning"));
@@ -550,7 +553,7 @@ static void s_boot_corrupt() {
   CHECK(has(bootLines, "No saved tuning - using compiled defaults."));
   send("STATUS");
   run(10);
-  CHECK(has(take(), "bpm=50 kick=60 holdDuty=60 (23%)"));
+  CHECK(has(take(), "bpm=50 kick=60 holdDuty=255 (100%)"));
   end_of_scenario();
 }
 

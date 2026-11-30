@@ -18,7 +18,7 @@ Rules for the whole process:
 | Value | Command | Placeholder | Saved by `SAVE` |
 |---|---|---|---|
 | Kick pulse (ms of full power) | `KICK <ms>` (10-300) | 60 | yes |
-| Hold power (percent) | `HOLD <percent>` (10-100) | 60/255, about 23% | yes |
+| Hold power (percent) | `HOLD <percent>` (10-100) | 100% full drive | yes |
 | Tempo | `TEMPO <bpm>` (20-200) | 50 | yes |
 | Pick arm end angles | `PICK <1-6> <A\|B> <deg>` (10-170) | Per-string values from `AGAP3.0.ino` | yes |
 | Settle delay before strum | `SETTLE_MS` in the sketch | 150 ms from the press | no, edit and re-flash |
@@ -51,11 +51,13 @@ travel, so watch for an arm hitting its stop or the neighbouring string.
    presses seat. Then add about 20% margin and test again.
 4. Longer kicks only add heat, so do not go higher than needed.
 
-## 3. Hold: the lowest power that keeps it pressed
+## 3. Hold: check full drive, then reduce only if it still presses reliably
 
-1. With the kick set, run `CALIB 6 1 1000 3 1500` at `HOLD 40` (helper build: `CALIB EM 3000 3 1500`). The fretboard firmware caps each hold at 1 second.
-2. If the button creeps back up during the hold, raise `HOLD` by 5 percent.
-   Once it holds steadily, add about 5-10 percent margin.
+1. The fretboard now starts at `HOLD 100`. Test one solenoid at a time with
+   `CALIB 6 1 1000 3 1500` (helper build: `CALIB EM 3000 3 1500`). The fretboard
+   firmware caps each hold at 1 second.
+2. If full drive presses reliably, you can lower `HOLD` in small steps to reduce
+   heat, then restore a margin above the lowest reliable setting.
 3. Run a few holds of the longest length you will use, then **feel the coil and
    driver**. Warm is expected; if it is too hot to keep a finger on, lower
    `HOLD` or shorten the hold.

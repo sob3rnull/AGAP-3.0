@@ -27,9 +27,10 @@ root for a menu that does the same.
 - **At most 6 coils at once.** A fingering has one fret per string. The supply
   is sized for at most six simultaneous coils, and the firmware refuses a seventh (also
   for raw `PRESS`).
-- **Kick and hold.** Each coil gets full power for `kickMs` to seat, then a
-  lower PWM duty to hold. A Timer2 interrupt drives PORT H/B/J. The 60 ms kick
-  and hold duty are still software defaults that need electrical calibration.
+- **Kick and hold.** Each coil gets full power for `kickMs` to seat, then
+  continues at full drive by default (`HOLD 100`). A lower hold duty remains
+  available through `HOLD`. A Timer2 interrupt drives PORT H/B/J. The 60 ms
+  kick and actual coil current still need electrical calibration.
 - **Strum only what rings.** Muted strings are skipped, without spending a gap.
 - **Safety.** `STOP` (serial or panel button) works at any time, even during
   `SEQUENCE` or `CALIB`; a coil releases after 1 s, matching AGAP3.0.ino;
@@ -88,8 +89,9 @@ the two ever differ.
 
 ## Status
 
-Compiles for the Mega 2560 and passes simulated tests. **This GitHub firmware
-has not been run on the physical build.** Pin mapping and pick angles were
-copied from the local native controller; kick/hold behavior and actual chord
-quality require bench verification. Sparse search can mute notes when the ten
-positions cannot form the full chord.
+Compiles for the Mega 2560 and has been flashed to the physical build. A
+read-only board check passed; audible chord quality remains unverified. Pin
+mapping and pick angles were copied from the local native controller. Full
+drive while pressed is now the default, with a one-second coil cutoff; actual
+coil current and temperature still require measurement. Sparse search can
+mute notes when the ten positions cannot form the full chord.

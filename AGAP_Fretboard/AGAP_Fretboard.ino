@@ -9,7 +9,7 @@
     CHORD C   ->  x 3 x 0 x 0  ->  press 1 solenoid
 
   The D8-D17 map and pick angles come from the local AGAP3.0.ino. Kick and
-  hold PWM settings still need measurement on this driver hardware.
+  full-drive hold current still needs measurement on this driver hardware.
 
   Safety:
     - Never power a solenoid directly from a pin. Each of the ten channels needs
@@ -41,12 +41,12 @@
 #include "agap_logic.h"
 
 #define FW_NAME "AGAP-fretboard"
-#define FW_VERSION "0.1"
+#define FW_VERSION "0.2"
 #define AGAP_NATIVE_10 1
 
 // ================================ Timing (placeholders) ================================
 uint16_t kickMs = 60;           // full-power pulse that seats a solenoid
-uint8_t holdDuty = 60;          // 0-255 hold power afterwards
+uint8_t holdDuty = 255;         // full drive while pressed; HOLD can lower it
 const uint32_t CMD_TIMEOUT_MS = 1000;  // AGAP3.0.ino maximum coil on-time
 const uint8_t STAGGER_MS = 4;   // spread kicks to limit inrush current
 const uint8_t SETTLE_MS = 150;  // AGAP3.0.ino press-to-pluck delay
@@ -76,6 +76,7 @@ uint8_t progLen = 0, progPos = 0;
 // ========================= Driver (kick-and-hold PWM, 10 channels) =========================
 // Timer2 overflow raises every active coil; compare-match A drops the ones that are
 // only holding, so kicking coils get full power and holding coils get holdDuty/256.
+// At HOLD 100, the compare mask includes every active coil for true continuous drive.
 volatile uint8_t onH, onB, onJ, kickH, kickB, kickJ;
 
 ISR(TIMER2_OVF_vect) {
@@ -93,7 +94,8 @@ agap::ChannelDriver<agap::FRET_CHANNELS> channels(kickMs, CMD_TIMEOUT_MS);
 
 void pushMasks() {
   agap::Mask32 m = channels.computeMask32();
-  agap::PortBytes on = agap::splitMask(m.on), kick = agap::splitMask(m.kick);
+  agap::PortBytes on = agap::splitMask(m.on);
+  agap::PortBytes kick = agap::splitMask(holdDuty == 255 ? m.on : m.kick);
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     onH = on.h; onB = on.b; onJ = on.j;
     kickH = kick.h; kickB = kick.b; kickJ = kick.j;
@@ -215,6 +217,7 @@ void applyTuning(const agap::Tuning& t) {
   channels.setKickMs(kickMs);
   holdDuty = t.holdDuty;
   OCR2A = holdDuty;
+  pushMasks();
   bpm = t.bpm;
   for (uint8_t i = 0; i < 6; i++) {
     pickA[i] = t.pickA[i];
@@ -548,6 +551,7 @@ void handleCommand(char* line, Stream& out) {
     if (!optionalNumber("HOLD", strtok(NULL, " \t"), 10, 100, pct, out)) return;
     if (pct != (long)holdDuty * 100 / 255) holdDuty = (uint8_t)(pct * 255 / 100);  // unchanged if only reporting
     OCR2A = holdDuty;
+    pushMasks();
     out.print(F("HOLD duty ")); out.println(holdDuty);
   } else if (eq(cmd, "SAVE")) {
     out.println(writeSavedTuning(currentTuning()) ? F("SAVED - loads automatically at power-up")
