@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#120e0a">
+<title>AGAP · Calibration lab</title>
+<link rel="stylesheet" href="/ui.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <a class="btn ghost" href="/">← Stage</a>
+    <div><h1>AGAP</h1><p class="tag">Calibration &amp; sequence lab</p></div>
+  </div>
+  <div class="status" role="status" aria-live="polite">
+    <span class="led" id="led" data-state="offline"></span>
+    <span id="statusText">Not connected</span>
+    <button class="link" id="disconnect" hidden>Disconnect</button>
+  </div>
+</header>
+
+<main class="cal-main">
+  <section id="login" class="card pass" aria-labelledby="passH">
+    <h2 id="passH" class="eyebrow">Backstage pass</h2>
+    <p class="lead">Use the token printed by the bridge. The same token works on the Stage page.</p>
+    <div class="row">
+      <input type="password" id="token" placeholder="Bridge token" aria-label="Bridge token" autocomplete="off" spellcheck="false">
+      <button class="btn primary" id="connect">Connect</button>
+    </div>
+    <p class="hint err" id="loginError" role="alert" hidden></p>
+  </section>
+
+  <div id="calApp" hidden>
+    <div class="banner" id="banner" role="alert" hidden></div>
+    <section class="card cal-intro">
+      <h2>Direct hardware controls</h2>
+      <p class="lead">One press energises a solenoid for at most one second. Test note presses, waits 150 ms, plucks once, then sends STOP. D8–D17 are driver inputs.</p>
+      <div class="actions">
+        <button class="btn ghost" id="readStatus" data-cal-action="read_status">Read board status</button>
+        <button class="btn ghost" id="readPicks" data-cal-action="read_picks">Read pick angles</button>
+        <button class="btn ghost" id="releaseAll" data-cal-action="release">Release all</button>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="coilsH">
+      <h2 id="coilsH">Ten solenoids</h2>
+      <p class="hint">String 6 is low E; string 1 is high e. Only installed positions appear.</p>
+      <div class="component-grid" id="coils"></div>
+    </section>
+
+    <section class="card" aria-labelledby="picksH">
+      <h2 id="picksH">Six pick servos</h2>
+      <p class="hint">Pluck moves one pick. Set A or B changes that endpoint; use Read pick angles to see the board's current values.</p>
+      <div class="component-grid" id="picks"></div>
+    </section>
+
+    <section class="card" aria-labelledby="powerH">
+      <h2 id="powerH">Coil tuning</h2>
+      <div class="cal-controls">
+        <label>Kick, 10–300 ms <input type="number" id="kickMs" min="10" max="300" value="60" inputmode="numeric"></label>
+        <button class="btn" id="setKick" data-cal-action="kick">Set kick</button>
+        <label>Hold, 10–100% <input type="number" id="holdPct" min="10" max="100" value="23" inputmode="numeric"></label>
+        <button class="btn" id="setHold" data-cal-action="hold">Set hold</button>
+      </div>
+      <div class="actions"><button class="btn ghost" id="saveTuning" data-cal-action="save">Save tuning to EEPROM</button></div>
+      <p class="hint">Changes remain temporary until saved. The board still cuts every coil off after one second.</p>
+    </section>
+
+    <section class="card" aria-labelledby="scriptH">
+      <h2 id="scriptH">Write a timed sequence</h2>
+      <p class="hint">One command per line: PRESS string fret, RELEASE string fret or ALL, PLUCK string, STRUM D/U, CHORD name, WAIT milliseconds. Add WAIT after CHORD to let its strum finish. Max 32 steps and 30 seconds of waits. STOP cancels it at any time.</p>
+      <textarea id="script" class="step-editor" spellcheck="false" aria-label="Timed sequence commands"># Low E: fret, settle, pluck, release
+PRESS 6 1
+WAIT 150
+PLUCK 6
+WAIT 200
+RELEASE 6 1</textarea>
+      <p class="hint" id="scriptInfo" role="status"></p>
+      <div class="actions">
+        <button class="btn primary big" id="runScript" data-cal-action="script">Run sequence</button>
+        <button class="btn ghost" id="sampleScript">Load two-string example</button>
+      </div>
+      <p class="hint">Your text is saved in this browser. A completed sequence sends STOP and releases all coils.</p>
+    </section>
+
+    <details class="card log" open><summary>Board log</summary><pre id="log" aria-live="off"></pre></details>
+  </div>
+</main>
+
+<div class="stopbar" id="stopbar" hidden>
+  <button id="stop" aria-label="Emergency stop: cancel sequence and release all coils">
+    <span class="stop-dot" aria-hidden="true"></span>
+    <span class="stop-word">STOP</span>
+    <span class="stop-sub">cancel sequence &middot; Esc</span>
+  </button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/calibrate_logic.js"></script>
+<script src="/calibrate.js"></script>
+</body>
+</html>

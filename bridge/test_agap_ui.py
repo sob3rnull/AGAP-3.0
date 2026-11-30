@@ -117,9 +117,10 @@ class TestServedFiles(unittest.TestCase):
         self.server.server_close()
         self.bridge.shutdown()
 
-    def test_the_four_page_files_are_served_without_a_token(self):
+    def test_page_files_are_served_without_a_token(self):
         for path, ctype in [("/", "text/html"), ("/ui.css", "text/css"), ("/ui_logic.js", "text/javascript"),
-                            ("/app.js", "text/javascript")]:
+                            ("/app.js", "text/javascript"), ("/calibrate", "text/html"),
+                            ("/calibrate.js", "text/javascript"), ("/calibrate_logic.js", "text/javascript")]:
             status, headers, body = get(self.base + path)
             self.assertEqual(status, 200, path)
             self.assertTrue(headers["Content-Type"].startswith(ctype), (path, headers["Content-Type"]))
@@ -127,6 +128,7 @@ class TestServedFiles(unittest.TestCase):
 
     def test_nothing_else_on_disk_is_reachable(self):
         for path in ["/agap_bridge.py", "/test_agap_bridge.py", "/README.md", "/ui_logic_test.js", "/index.html",
+                     "/calibrate.html", "/calibrate_logic_test.js",
                      "/../AGAP_Fretboard/AGAP_Fretboard.ino", "/%2e%2e/agap.py", "/ui_logic.js/x", "/app.js%00.py",
                      "/ui.css/../agap_bridge.py"]:
             status, _, body = get(self.base + path)
@@ -176,21 +178,22 @@ class TestPageSource(unittest.TestCase):
         self.assertIn('href="/ui.css"', html)
 
     def test_no_external_urls_anywhere_in_the_page_files(self):
-        for name in ("index.html", "ui.css", "app.js", "ui_logic.js"):
+        for name in ("index.html", "calibrate.html", "ui.css", "app.js", "ui_logic.js", "calibrate.js", "calibrate_logic.js"):
             text = self.read(name)
             text = text.replace("http://www.w3.org/2000/svg", "")        # an XML namespace, not a request
             self.assertNotRegex(text, r"https?://", name)
             self.assertNotIn("@import", text, name)
 
     def test_nothing_inline_that_the_content_security_policy_would_block(self):
-        html = self.read("index.html")
-        self.assertNotRegex(html, r"<script(?![^>]*\bsrc=)[^>]*>", "inline <script>")
-        self.assertNotRegex(html, r"\son[a-z]+\s*=", "inline event handler")
-        self.assertNotRegex(html, r"\sstyle\s*=", "inline style attribute")
-        self.assertNotRegex(html, r"<style", "inline <style>")
+        for name in ("index.html", "calibrate.html"):
+            html = self.read(name)
+            self.assertNotRegex(html, r"<script(?![^>]*\bsrc=)[^>]*>", "inline <script>")
+            self.assertNotRegex(html, r"\son[a-z]+\s*=", "inline event handler")
+            self.assertNotRegex(html, r"\sstyle\s*=", "inline style attribute")
+            self.assertNotRegex(html, r"<style", "inline <style>")
 
     def test_no_eval_or_dynamic_code(self):
-        for name in ("app.js", "ui_logic.js"):
+        for name in ("app.js", "ui_logic.js", "calibrate.js", "calibrate_logic.js"):
             code = re.sub(r"/\*.*?\*/", "", self.read(name), flags=re.S)       # comments may mention these words
             code = re.sub(r"(?m)^\s*//.*$|\s//\s.*$", "", code)
             self.assertNotRegex(code, r"\beval\s*\(|new Function|document\.write|innerHTML|insertAdjacentHTML", name)
@@ -212,7 +215,7 @@ class TestPageSource(unittest.TestCase):
     @need_node
     def test_page_scripts_have_no_syntax_errors(self):
         # a broken app.js leaves a dead page and no other test notices
-        for name in ("app.js", "ui_logic.js"):
+        for name in ("app.js", "ui_logic.js", "calibrate.js", "calibrate_logic.js"):
             r = subprocess.run([NODE, "--check", name], cwd=str(ab.HERE), stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, timeout=30)
             self.assertEqual(r.returncode, 0, "%s: %s" % (name, r.stderr))
@@ -274,6 +277,12 @@ class TestNodeUnitTests(unittest.TestCase):
                            stderr=subprocess.STDOUT, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertRegex(r.stdout, r"\d+ checks passed")
+
+    def test_calibration_sequence_parser(self):
+        r = subprocess.run([NODE, "calibrate_logic_test.js"], cwd=str(ab.HERE), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("calibration logic checks passed", r.stdout)
 
 
 @need_node

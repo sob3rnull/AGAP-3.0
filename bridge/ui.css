@@ -92,6 +92,9 @@ h1 { margin: 0; font: 700 1.55rem/1 var(--serif); letter-spacing: .14em; }
 /* ---------- layout ---------- */
 main { max-width: 980px; margin: 0 auto; padding: 8px 16px 24px; }
 #app { display: grid; gap: 14px; }
+.cal-main { max-width: 1100px; }
+#calApp { display: grid; gap: 14px; }
+.cal-link { justify-self: start; }
 @media (min-width: 900px) {
   #app { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
   .stage, .banner { grid-column: 1 / -1; }
@@ -117,7 +120,7 @@ h2 { margin: 0 0 12px; font: 600 1.05rem/1.2 var(--serif); letter-spacing: .04em
 .banner.bad { border-color: var(--ruby); background: color-mix(in srgb, var(--ruby) 16%, var(--panel)); }
 
 /* ---------- controls ---------- */
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 input[type="text"], input[type="password"] {
   background: rgba(0, 0, 0, .22); border: 1px solid var(--line); border-radius: 12px;
   padding: 11px 13px; min-height: 46px; width: 100%; min-width: 0;
@@ -125,6 +128,20 @@ input[type="text"], input[type="password"] {
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) input[type="text"], :root:not([data-theme="dark"]) input[type="password"] { background: rgba(255, 255, 255, .7); } }
 input::placeholder { color: var(--muted); opacity: .8; }
 input[aria-invalid="true"] { border-color: var(--ruby); }
+.component-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 10px; margin-top: 14px; }
+.comp-card { border: 1px solid var(--line); background: var(--panel); border-radius: 13px; padding: 13px; }
+.comp-card h3 { font: 600 1rem/1.2 var(--serif); margin: 0 0 4px; }
+.comp-card .pin { margin: 0 0 10px; color: var(--muted); font: .8rem var(--mono); }
+.comp-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.comp-actions .btn { min-height: 38px; padding: 6px 10px; font-size: .84rem; }
+.angle-row { display: grid; grid-template-columns: 55px minmax(45px, 1fr) auto; gap: 6px; align-items: center; margin-top: 9px; font-size: .85rem; }
+.angle-row input, .cal-controls input { width: 100%; min-width: 0; min-height: 38px; padding: 6px 9px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; }
+.cal-controls { display: grid; grid-template-columns: minmax(140px, 1fr) auto minmax(140px, 1fr) auto; gap: 8px; align-items: end; }
+.cal-controls label { font-size: .86rem; color: var(--muted); }
+.cal-controls input { display: block; margin-top: 5px; }
+.step-editor { display: block; width: 100%; min-height: 260px; margin-top: 12px; padding: 14px; resize: vertical; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; font: .9rem/1.55 var(--mono); }
+.step-editor:focus-visible { outline: 3px solid var(--brass-hi); }
+@media (max-width: 680px) { .cal-controls { grid-template-columns: 1fr auto; } }
 
 .btn {
   min-height: 46px; padding: 10px 16px; border-radius: 12px; cursor: pointer;

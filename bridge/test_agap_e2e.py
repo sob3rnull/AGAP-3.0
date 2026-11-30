@@ -211,6 +211,31 @@ class TestRealFirmwareThroughTheBridge(unittest.TestCase):
 
 
 @need_gpp
+class TestCalibrationPageAgainstRealFirmware(unittest.TestCase):
+    def test_individual_controls_and_timed_script_reach_the_sketch(self):
+        rig = Rig()
+        try:
+            status, _ = rig.post({"action": "read_picks"})
+            self.assertEqual(status, 200)
+            rig.wait_for(lambda ls: any("string 6  A=92  B=75" in x for x in ls), "native pick angles")
+            time.sleep(0.2)
+            status, _ = rig.post({"action": "script", "steps": [
+                {"action": "press", "string": 6, "fret": 1},
+                {"action": "wait", "ms": 150},
+                {"action": "pluck", "string": 6},
+                {"action": "wait", "ms": 50},
+                {"action": "release", "string": 6, "fret": 1},
+            ]})
+            self.assertEqual(status, 200)
+            rig.wait_for(lambda ls: "PRESSED channel 8" in ls and "PLUCKED" in ls and "STOPPED" in ls,
+                         "script press, pluck and automatic STOP")
+            self.assertEqual(rig.coils(), 0)
+            self.assertEqual(rig.harness("status")["violations"], "0")
+        finally:
+            rig.close()
+
+
+@need_gpp
 class TestSequenceLengthMatchesTheFirmware(unittest.TestCase):
     """The bridge and the real firmware must agree on how long a sequence may be. They did not: the
     bridge allowed 16 while the firmware refused anything over 12 (found by driving the real sketch)."""

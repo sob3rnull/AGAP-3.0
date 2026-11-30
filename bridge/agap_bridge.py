@@ -51,8 +51,10 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_MAP = HERE.parent / "AGAP_HelperButton" / "button_map.json"
 BAUD = 115200
 
-MAX_BODY = 2048
+MAX_BODY = 4096
 MAX_SEQUENCE = 16
+MAX_SCRIPT_STEPS = 32
+MAX_SCRIPT_MS = 30000
 # AGAP_Fretboard.ino keeps a sequence in a 12-step array (MAX_PROG) and answers "ERR too many chords" beyond it.
 # The earlier helper build streams its sequence and has no such array.
 MAX_SEQUENCE_FRETBOARD = 12
@@ -169,8 +171,9 @@ class ProcessLink:
             pass
 
 
-NATIVE_FRETS = frozenset(((5, 3), (1, 3), (4, 3), (3, 2), (1, 2),
-                          (4, 2), (2, 2), (0, 2), (0, 1), (1, 1)))
+NATIVE_POSITIONS = ((1, 3, 8), (5, 3, 9), (2, 3, 10), (3, 2, 11), (5, 2, 12),
+                    (2, 2, 13), (4, 2, 14), (6, 2, 15), (6, 1, 16), (5, 1, 17))
+NATIVE_FRETS = frozenset((6 - string, fret) for string, fret, _ in NATIVE_POSITIONS)
 
 
 def native_fret_available(string_idx, fret):
@@ -244,8 +247,13 @@ class Bridge:
         self.log = deque(maxlen=200)
         self.connected = True
         self._wlock = threading.Lock()
+        self._oplock = threading.RLock()
         self._busy_until = 0.0
         self._last_cmd = -1e9
+        self._script_cancel = threading.Event()
+        self._script_running = False
+        self._script_step = 0
+        self._script_total = 0
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
 
     def start(self):
@@ -297,26 +305,87 @@ class Bridge:
         if not isinstance(payload, dict):
             raise CommandError(400, "body must be a JSON object")
         action = payload.get("action")
-        if not self.connected:
-            raise CommandError(503, "serial link is down")
+        with self._oplock:
+            if not self.connected:
+                raise CommandError(503, "serial link is down")
+            if action == "stop":  # always allowed, even during a timed script
+                self._script_cancel.set()
+                self._write("STOP")
+                self._busy_until = 0.0
+                return {"sent": ["STOP"]}
 
-        if action == "stop":  # always allowed, never rate-limited or blocked by busy
-            self._write("STOP")
-            self._busy_until = 0.0
-            return {"sent": ["STOP"]}
+            now = self.clock()
+            if self._script_running or now < self._busy_until:
+                raise CommandError(409, "board is busy; send stop to cancel")
+            if now - self._last_cmd < MIN_COMMAND_GAP_S:
+                raise CommandError(429, "too many commands, slow down")
 
-        now = self.clock()
-        if now < self._busy_until:
-            raise CommandError(409, f"busy for about {self._busy_until - now:.1f}s more; send stop to cancel")
-        if now - self._last_cmd < MIN_COMMAND_GAP_S:
-            raise CommandError(429, "too many commands, slow down")
+            if action == "script":
+                plan, duration_ms = self._script_plan(payload)
+                self._script_cancel.clear()
+                self._script_running = True
+                self._script_step = 0
+                self._script_total = len(plan)
+                self._last_cmd = now
+                threading.Thread(target=self._run_script, args=(plan,), daemon=True).start()
+                return {"steps": len(plan), "duration_ms": duration_ms}
 
-        lines, busy_s = self._build(action, payload)
-        for line in lines:
-            self._write(line)
-        self._last_cmd = now
-        self._busy_until = now + busy_s
-        return {"sent": lines}
+            lines, busy_s = self._build(action, payload)
+            for line in lines:
+                self._write(line)
+            self._last_cmd = now
+            self._busy_until = now + busy_s
+            return {"sent": lines}
+
+    def _script_plan(self, payload):
+        if not self.cfg.fretboard:
+            raise CommandError(400, "timed scripts require fretboard mode")
+        self._need_untested_ok()
+        steps = payload.get("steps")
+        if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_SCRIPT_STEPS:
+            raise CommandError(400, f"steps must be a list of 1 to {MAX_SCRIPT_STEPS} actions")
+        plan = []
+        total_ms = 0
+        for index, step in enumerate(steps, 1):
+            if not isinstance(step, dict):
+                raise CommandError(400, f"step {index} must be an object")
+            action = step.get("action")
+            if action == "wait":
+                delay = self._int(step, "ms", None, 0, 2000)
+                plan.append((None, delay))
+                total_ms += delay
+            elif action in ("press", "release", "pluck", "strum", "chord"):
+                lines, _ = self._build_fret(action, step)
+                plan.append((lines[0], 0))
+            else:
+                raise CommandError(400, f"step {index} has an unsupported action")
+            if total_ms > MAX_SCRIPT_MS:
+                raise CommandError(400, "script waits must total at most 30 seconds")
+        return plan, total_ms
+
+    def _run_script(self, plan):
+        try:
+            for index, (line, delay) in enumerate(plan, 1):
+                with self._oplock:
+                    if self._script_cancel.is_set() or not self.connected:
+                        return
+                    self._script_step = index
+                    if line is not None:
+                        self._write(line)
+                if delay and self._script_cancel.wait(delay / 1000.0):
+                    return
+        except Exception as e:
+            self.connected = False
+            self.log.append((time.time(), f"! script error: {e}"))
+        finally:
+            with self._oplock:
+                if not self._script_cancel.is_set() and self.connected:
+                    try:
+                        self._write("STOP")  # a completed script never leaves coils held
+                    except Exception as e:
+                        self.connected = False
+                        self.log.append((time.time(), f"! script stop error: {e}"))
+                self._script_running = False
 
     # ---- fretboard mode ----
     def _need_untested_ok(self):
@@ -338,6 +407,10 @@ class Bridge:
         return string, fret
 
     def _build_fret(self, action, p):
+        if action == "read_status":
+            return ["STATUS"], 0.0
+        if action == "read_picks":
+            return ["PICKS"], 0.0
         if action == "chord":
             self._need_untested_ok()
             return ["CHORD " + self._chord_name(p.get("target"))], 0.0
@@ -359,6 +432,27 @@ class Bridge:
             self._need_untested_ok()
             string, fret = self._string_fret(p)
             return ["PRESS %d %d" % (string, fret)], 0.0
+        if action == "pluck":
+            self._need_untested_ok()
+            string = self._int(p, "string", None, 1, 6)
+            return ["PLUCK %d" % string], 0.0
+        if action == "pick":
+            self._need_untested_ok()
+            string = self._int(p, "string", None, 1, 6)
+            side = p.get("side")
+            if side not in ("A", "B"):
+                raise CommandError(400, "side must be A or B")
+            angle = self._int(p, "angle", None, 10, 170)
+            return ["PICK %d %s %d" % (string, side, angle)], 0.0
+        if action == "kick":
+            self._need_untested_ok()
+            return ["KICK %d" % self._int(p, "ms", None, 10, 300)], 0.0
+        if action == "hold":
+            self._need_untested_ok()
+            return ["HOLD %d" % self._int(p, "percent", None, 10, 100)], 0.0
+        if action == "save":
+            self._need_untested_ok()
+            return ["SAVE"], 0.0
         if action == "release":  # letting go is always allowed
             if str(p.get("target", "")).strip().upper() == "ALL":
                 return ["RELEASE ALL"], 0.0
@@ -373,7 +467,7 @@ class Bridge:
             reps = self._int(p, "reps", 3, 1, CALIB_MAX_REPS)
             gap = self._int(p, "gap_ms", 800, CALIB_MIN_GAP_MS, 10000)
             return ["CALIB %d %d %d %d %d" % (string, fret, hold, reps, gap)], reps * (hold + gap) / 1000.0 + 2.0
-        raise CommandError(400, "unknown action (allowed: chord, press, release, strum, sequence, calib, stop)")
+        raise CommandError(400, "unknown fretboard action")
 
     def _build(self, action, p):
         if self.cfg.fretboard:
@@ -414,26 +508,33 @@ class Bridge:
 
     # ---- read side ----
     def status(self):
-        now = self.clock()
-        return {
-            "connected": self.connected,
-            "busy": now < self._busy_until,
-            "allow_calib": self.cfg.allow_calib,
-            "allow_unconfirmed": self.cfg.allow_unconfirmed,
-            "fretboard": self.cfg.fretboard,
-            "max_sequence": MAX_SEQUENCE_FRETBOARD if self.cfg.fretboard else MAX_SEQUENCE,
-            "buttons": [{"label": b["label"], "chord": b["chord"], "confirmed": b["confirmed"]} for b in self.buttons],
-        }
+        with self._oplock:
+            now = self.clock()
+            return {
+                "connected": self.connected,
+                "busy": self._script_running or now < self._busy_until,
+                "script_running": self._script_running,
+                "script_step": self._script_step,
+                "script_total": self._script_total,
+                "allow_calib": self.cfg.allow_calib,
+                "allow_unconfirmed": self.cfg.allow_unconfirmed,
+                "fretboard": self.cfg.fretboard,
+                "max_sequence": MAX_SEQUENCE_FRETBOARD if self.cfg.fretboard else MAX_SEQUENCE,
+                "positions": [{"string": s, "fret": f, "pin": pin} for s, f, pin in NATIVE_POSITIONS] if self.cfg.fretboard else [],
+                "buttons": [{"label": b["label"], "chord": b["chord"], "confirmed": b["confirmed"]} for b in self.buttons],
+            }
 
     def recent_log(self, n=50):
         return [{"t": t, "line": line} for t, line in list(self.log)[-n:]]
 
     def shutdown(self):
-        try:
-            self._write("STOP")
-        except Exception:
-            pass
-        self.connected = False
+        with self._oplock:
+            self._script_cancel.set()
+            try:
+                self._write("STOP")
+            except Exception:
+                pass
+            self.connected = False
         try:
             self.link.close()
         except Exception:
@@ -446,9 +547,12 @@ class Bridge:
 # Nothing else on disk is reachable, whatever path is asked for.
 STATIC_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/calibrate": ("calibrate.html", "text/html; charset=utf-8"),
     "/ui.css": ("ui.css", "text/css; charset=utf-8"),
     "/ui_logic.js": ("ui_logic.js", "text/javascript; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/calibrate_logic.js": ("calibrate_logic.js", "text/javascript; charset=utf-8"),
+    "/calibrate.js": ("calibrate.js", "text/javascript; charset=utf-8"),
 }
 # The page loads nothing from outside and runs no inline code, so the browser is told to refuse both.
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "

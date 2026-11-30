@@ -296,6 +296,83 @@ def make_fret(allow_unconfirmed=True, allow_calib=False):
 
 
 class TestFretboardMode(unittest.TestCase):
+    def test_individual_calibration_commands_use_the_fretboard_protocol(self):
+        b, link, clock = make_fret()
+        requests = [
+            ({"action": "read_picks"}, "PICKS"),
+            ({"action": "read_status"}, "STATUS"),
+            ({"action": "pluck", "string": 6}, "PLUCK 6"),
+            ({"action": "pick", "string": 1, "side": "B", "angle": 100}, "PICK 1 B 100"),
+            ({"action": "kick", "ms": 80}, "KICK 80"),
+            ({"action": "hold", "percent": 40}, "HOLD 40"),
+            ({"action": "save"}, "SAVE"),
+        ]
+        for request, expected in requests:
+            b.execute(request)
+            clock.advance(1)
+            self.assertEqual(link.written[-1], expected)
+        self.assertEqual(b.status()["positions"][0], {"string": 1, "fret": 3, "pin": 8})
+        self.assertEqual(len(b.status()["positions"]), 10)
+
+    def test_individual_calibration_rejects_invalid_values(self):
+        b, link, clock = make_fret()
+        for request in [
+            {"action": "pluck", "string": 7},
+            {"action": "pick", "string": 6, "side": "C", "angle": 90},
+            {"action": "pick", "string": 6, "side": "A", "angle": 180},
+            {"action": "kick", "ms": "80"},
+            {"action": "hold", "percent": 101},
+        ]:
+            clock.advance(1)
+            with self.assertRaises(ab.CommandError):
+                b.execute(request)
+        self.assertEqual(link.written, [])
+
+    def test_timed_script_validates_every_step_before_sending(self):
+        b, link, _ = make_fret()
+        with self.assertRaises(ab.CommandError):
+            b.execute({"action": "script", "steps": [
+                {"action": "press", "string": 6, "fret": 1},
+                {"action": "press", "string": 1, "fret": 1},
+            ]})
+        self.assertEqual(link.written, [])
+        with self.assertRaises(ab.CommandError):
+            b.execute({"action": "script", "steps": [{"action": "wait", "ms": 2001}]})
+        self.assertEqual(link.written, [])
+
+    def test_timed_script_runs_in_order_and_releases_at_end(self):
+        b, link, _ = make_fret()
+        b.execute({"action": "script", "steps": [
+            {"action": "press", "string": 6, "fret": 1},
+            {"action": "wait", "ms": 20},
+            {"action": "pluck", "string": 6},
+        ]})
+        for _ in range(100):
+            if not b.status()["script_running"]:
+                break
+            time.sleep(0.01)
+        self.assertEqual(link.written, ["PRESS 6 1", "PLUCK 6", "STOP"])
+        self.assertFalse(b.status()["busy"])
+
+    def test_stop_cancels_a_waiting_script(self):
+        b, link, _ = make_fret()
+        b.execute({"action": "script", "steps": [
+            {"action": "press", "string": 6, "fret": 1},
+            {"action": "wait", "ms": 1000},
+            {"action": "pluck", "string": 6},
+        ]})
+        for _ in range(100):
+            if "PRESS 6 1" in link.written:
+                break
+            time.sleep(0.01)
+        self.assertTrue(b.status()["busy"])
+        b.execute({"action": "stop"})
+        for _ in range(100):
+            if not b.status()["script_running"]:
+                break
+            time.sleep(0.01)
+        self.assertEqual(link.written, ["PRESS 6 1", "STOP"])
+
     def test_chord_names_are_sent_with_their_spelling(self):
         b, link, clock = make_fret()
         b.execute({"action": "chord", "target": "F#m7"})
